@@ -2,7 +2,50 @@
 
 Native Rust desktop IDE and integrated agent harness for [Atto Studio](https://github.com/atto-studio).
 
-> Status: documentation/bootstrap only. All capabilities and tests below are proposed requirements, not verified implementations. No release or build instructions exist yet.
+> Status: local hardened scaffold of the headless workspace core. The native renderer/window is not implemented; the crate is an editor/agent/terminal model with executable local tests. Nothing is published; remote CI and non-host platforms are NOT_EXECUTED.
+
+## Implementation status
+
+- Bounded versioned `TextBuffer` with undo/redo, content digests and compare-and-swap patch application.
+- Equal tab types for source, agent and terminal surfaces, split panes, PTY lifecycle and agent session detach/reattach.
+- Versioned adapters for atto-lang tooling and restart state restoration.
+- Bundled `.atto` demo fixtures (`fixtures/atto-demo/`); `main.atto` checked with local `attoc --check`.
+
+## Build and test
+
+Use a current stable Rust toolchain (verified with rustc/cargo 1.98.0):
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-targets --all-features
+```
+
+## Verification record
+
+- Date: 2026-12-20
+- Platform: macOS 26.6.2 arm64 (Apple Silicon)
+- Toolchain: rustc 1.98.0 (88d9e12ae 2026-08-18), cargo 1.98.0 (797e8a9bc 2026-08-05)
+- Implementation revision: `b38fda5ebefc19e547c2b0401adfad9802fe9a48` (this README status update is the following documentation-only commit)
+- Source audit: no `LICENSE` file added (licensing pending); `#![forbid(unsafe_code)]`; crate lints deny `clippy::all` and `missing_docs`; shell-interpolation greps clean; production source outside test modules has no `unwrap`/`expect`; the source grep counts 19 matches, all inside inline `#[cfg(test)]` test code.
+- Evidence labels: `VERIFIED` = command executed locally with the stated outcome; `FAILED` = executed and failed (none at final verification); `NOT_EXECUTED` = not run or not available.
+
+| Check | Outcome |
+| --- | --- |
+| Formatting: `cargo fmt --all -- --check` | VERIFIED (pass) |
+| Lints: `cargo clippy --all-targets --all-features -- -D warnings` | VERIFIED (pass) |
+| Tests: `cargo test --all-targets --all-features` | VERIFIED (23 (15 in `tests/studio.rs`, 8 in `tests/atto_tools.rs`) passed, 0 failed) |
+| `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
+| `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
+| GitHub Actions CI on remote runners | NOT_EXECUTED (workflow added; no remote run observed at verification time) |
+| Linux and Windows builds/tests | NOT_EXECUTED (not run) |
+
+## Known limitations and non-claims
+
+- Native GUI renderer and window shell are not implemented; there are no screenshots or desktop UI claims.
+- No live model provider or real terminal UI is included; terminal/agent lifecycle is modeled in-process.
+- Linux and Windows builds/tests and remote GitHub Actions CI are NOT_EXECUTED.
+
 
 ## Scope and ownership
 

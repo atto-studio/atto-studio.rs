@@ -1,0 +1,5 @@
+use namespace bonus;
+
+pub fnc amount(): int {
+  return 0;
+}
