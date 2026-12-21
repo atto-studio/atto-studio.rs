@@ -336,3 +336,48 @@ fn invalid_tab_ids_are_rejected() {
     assert!(TabId::new("").is_err());
     assert!(TabId::new("bad id").is_err());
 }
+
+#[test]
+fn agent_review_cannot_overwrite_intervening_unsaved_edits() {
+    let dir = temp_dir("review");
+    let path = dir.join("main.rs");
+    std::fs::write(&path, "base").expect("write");
+    let mut workspace = Workspace::new();
+    let tab = workspace.open_file(&path).expect("open");
+    workspace
+        .buffer_mut(&tab)
+        .expect("buffer")
+        .apply(0, &[insert(4, " unsaved")])
+        .expect("human edit");
+    let stale = [Edit {
+        offset: 0,
+        delete: 12,
+        insert: "agent".into(),
+    }];
+    assert_eq!(
+        workspace
+            .buffer_mut(&tab)
+            .expect("buffer")
+            .apply_agent_patch(1, &stale, None),
+        Err(StudioError::DirtyBufferConflict)
+    );
+    assert_eq!(workspace.buffer(&tab).expect("buffer").text, "base unsaved");
+    assert_eq!(
+        workspace
+            .buffer_mut(&tab)
+            .expect("buffer")
+            .apply_agent_patch(0, &stale, Some(user_approved())),
+        Err(StudioError::StalePatch {
+            expected: 0,
+            actual: 1
+        })
+    );
+    assert_eq!(workspace.buffer(&tab).expect("buffer").text, "base unsaved");
+    workspace
+        .buffer_mut(&tab)
+        .expect("buffer")
+        .apply_agent_patch(1, &stale, Some(user_approved()))
+        .expect("reviewed patch at current revision");
+    assert_eq!(workspace.buffer(&tab).expect("buffer").text, "agent");
+    std::fs::remove_dir_all(&dir).ok();
+}

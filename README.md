@@ -9,6 +9,7 @@ Native Rust desktop IDE and integrated agent harness for [Atto Studio](https://g
 - Bounded versioned `TextBuffer` with undo/redo, content digests and compare-and-swap patch application.
 - Equal tab types for source, agent and terminal surfaces, split panes, PTY lifecycle and agent session detach/reattach.
 - Versioned adapters for atto-lang tooling and restart state restoration.
+- Review flow from the earlier prototype is covered through the current buffer and approval-token APIs: overwriting unsaved edits requires an explicit approval token, stale reviews are rejected without mutation, and the `Atto` fixtures remain validated with `attoc`. The prototype's standalone helper types are superseded.
 - Bundled `.atto` demo fixtures (`fixtures/atto-demo/`); `main.atto` checked with local `attoc --check`.
 
 ## Build and test
