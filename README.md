@@ -2,7 +2,7 @@
 
 Native Rust desktop IDE and integrated agent harness for [Atto Studio](https://github.com/atto-studio).
 
-> Status: local hardened scaffold of the headless workspace core. The native renderer/window is not implemented; the crate is an editor/agent/terminal model with executable local tests. Nothing is published; remote CI and non-host platforms are NOT_EXECUTED.
+> Status: local hardened scaffold of the headless workspace core. The native renderer/window is not implemented; the crate is an editor/agent/terminal model with executable local tests. Nothing is published; Linux CI passed on GitHub Actions; Windows and other non-host platforms are NOT_EXECUTED.
 
 ## Implementation status
 
@@ -38,14 +38,14 @@ cargo test --all-targets --all-features
 | Tests: `cargo test --all-targets --all-features` | VERIFIED (24 (16 in `tests/studio.rs`, 8 in `tests/atto_tools.rs`) passed, 0 failed) |
 | `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
 | `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
-| GitHub Actions CI on remote runners | NOT_EXECUTED (workflow added; no remote run observed at verification time) |
-| Linux and Windows builds/tests | NOT_EXECUTED (not run) |
+| GitHub Actions CI on `ubuntu-latest` | VERIFIED (run 50700548060 passed for revision `698008abd22c35502239d13cfcf1e827cab3d43c`) |
+| Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
 
 ## Known limitations and non-claims
 
 - Native GUI renderer and window shell are not implemented; there are no screenshots or desktop UI claims.
 - No live model provider or real terminal UI is included; terminal/agent lifecycle is modeled in-process.
-- Linux and Windows builds/tests and remote GitHub Actions CI are NOT_EXECUTED.
+- Linux CI passed on GitHub Actions; Windows builds/tests are NOT_EXECUTED.
 
 
 ## Scope and ownership
