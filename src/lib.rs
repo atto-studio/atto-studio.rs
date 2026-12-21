@@ -10,6 +10,10 @@
 #![deny(missing_docs)]
 
 pub mod atto_tools;
+pub mod diagnostics;
+pub mod format;
+pub mod integrations;
+pub mod runner;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -60,6 +64,8 @@ pub enum StudioError {
     SnapshotCorrupt,
     /// Filesystem operation failed.
     Io,
+    /// Source could not be formatted.
+    FormatFailed,
 }
 
 impl StudioError {
@@ -79,6 +85,7 @@ impl StudioError {
             Self::TabLimit => "tab_limit",
             Self::SnapshotCorrupt => "snapshot_corrupt",
             Self::Io => "io",
+            Self::FormatFailed => "format_failed",
         }
     }
 }
@@ -98,6 +105,7 @@ impl fmt::Display for StudioError {
             Self::TabLimit => "tab limit reached",
             Self::SnapshotCorrupt => "snapshot is corrupt",
             Self::Io => "filesystem error",
+            Self::FormatFailed => "source could not be formatted",
         })
     }
 }

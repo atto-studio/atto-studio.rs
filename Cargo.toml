@@ -5,10 +5,18 @@ edition = "2021"
 rust-version = "1.78"
 publish = false
 
+[features]
+default = ["canonical-format"]
+# Embed the canonical atto-format formatter (atto-lang/atto-format.rs,
+# package `oreslang-format`) at a pinned revision. Disable with
+# `--no-default-features` to use only the in-crate lexical formatter.
+canonical-format = ["dep:oreslang-format"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+oreslang-format = { git = "https://github.com/atto-lang/atto-format.rs", rev = "f456a72ae9e6086a9b759a2303f5d709c300c30d", optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"

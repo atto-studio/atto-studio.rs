@@ -6,6 +6,7 @@ version = 3
 name = "atto-studio"
 version = "0.0.1"
 dependencies = [
+ "oreslang-format",
  "serde",
  "serde_json",
  "sha2",
@@ -82,6 +83,11 @@ name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "oreslang-format"
+version = "0.1.0"
+source = "git+https://github.com/atto-lang/atto-format.rs?rev=f456a72ae9e6086a9b759a2303f5d709c300c30d#f456a72ae9e6086a9b759a2303f5d709c300c30d"
 
 [[package]]
 name = "proc-macro2"

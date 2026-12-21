@@ -32,6 +32,14 @@ pub enum ToolKind {
     AttoCoverage,
     /// Atto MCP server.
     AttoMcp,
+    /// Canonical Atto formatter (`oresfmt`).
+    AttoFormat,
+    /// Atto language server.
+    AttoLsp,
+    /// `atto check` component.
+    AttoCheck,
+    /// `atto run` component.
+    AttoRun,
 }
 
 impl ToolKind {
@@ -45,6 +53,10 @@ impl ToolKind {
             Self::AttoDebugger => "atto-debugger",
             Self::AttoCoverage => "atto-coverage",
             Self::AttoMcp => "atto-mcp",
+            Self::AttoFormat => "oresfmt",
+            Self::AttoLsp => "atto-lsp",
+            Self::AttoCheck => "atto-check",
+            Self::AttoRun => "atto-run",
         }
     }
 
