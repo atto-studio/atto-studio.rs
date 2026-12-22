@@ -20,6 +20,7 @@ pub mod diagnostics;
 pub mod format;
 pub mod gui;
 pub mod integrations;
+pub mod mcp_servers;
 #[cfg(feature = "native")]
 pub mod native;
 pub mod profiler;
