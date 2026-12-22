@@ -45,17 +45,15 @@ jobs:
 
       - name: Capture screenshot under Xvfb
         run: |
-          Xvfb :99 -screen 0 1024x768x24 &
-          xvfb_pid=$!
-          sleep 1
-          DISPLAY=:99 ./target/debug/atto-studio-native fixtures/atto-demo/simple.atto &
-          app_pid=$!
-          sleep 3
-          DISPLAY=:99 import -window root native-screenshot.png
-          kill $app_pid || true
-          kill $xvfb_pid || true
-          test -s native-screenshot.png
-          identify native-screenshot.png
+          xvfb-run -a -s "-screen 0 1024x768x24" bash -c '
+            ./target/debug/atto-studio-native fixtures/atto-demo/simple.atto &
+            app_pid=$!
+            sleep 3
+            import -window root native-screenshot.png
+            kill $app_pid || true
+            test -s native-screenshot.png
+            identify native-screenshot.png
+          '
 
       - name: Upload native evidence
         uses: actions/upload-artifact@v4
