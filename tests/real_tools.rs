@@ -1,0 +1,205 @@
+//! End-to-end tests against the real upstream tools.
+//!
+//! Every test is skipped (with a `SKIP` message) unless the relevant
+//! binary is provided through the environment: `ATTOC`, `NODE`,
+//! `ORESFMT`, `ATTO_INDEX`, `ATTO_DEBUGGER`, `ATTO_COVERAGE`,
+//! `ATTO_PROFILER`. CI does not set these; run locally with the
+//! upstream tools built, e.g.:
+//!
+//! ```text
+//! ATTOC=.../attoc NODE=$(which node) ORESFMT=.../oresfmt \
+//! ATTO_INDEX=.../atto-index ATTO_DEBUGGER=.../atto-debugger \
+//! ATTO_COVERAGE=.../atto-coverage-pr ATTO_PROFILER=.../atto-profiler \
+//! cargo test --test real_tools
+//! ```
+
+use atto_studio::atto_tools::{probe, ToolKind};
+use atto_studio::runner::{run_command, CheckVerdict};
+use atto_studio::tools::{format_with_oresfmt, run_file_resolved};
+use std::path::PathBuf;
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures/atto-demo")
+        .join(name)
+}
+
+fn env_path(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+}
+
+fn skip(var: &str) -> bool {
+    if env_path(var).is_none() {
+        eprintln!("SKIP: {var} not set to an existing file");
+        true
+    } else {
+        false
+    }
+}
+
+#[test]
+fn real_attoc_checks_and_runs_simple() {
+    if skip("ATTOC") || skip("NODE") {
+        return;
+    }
+    let attoc = env_path("ATTOC").unwrap();
+    let node = env_path("NODE").unwrap();
+    assert_eq!(
+        atto_studio::runner::check_file(&attoc, &fixture("simple.atto"), 30_000),
+        CheckVerdict::Accepted
+    );
+    // The emitted JS is an ES module exporting `main`; executing it
+    // succeeds without printing. Assert the emit step itself carries
+    // the program's constant instead.
+    let emitted =
+        std::env::temp_dir().join(format!("atto-studio-real-emit-{}.js", std::process::id()));
+    let emit =
+        atto_studio::runner::emit_js(&attoc, &fixture("simple.atto"), &emitted, 30_000).unwrap();
+    assert!(emit.succeeded(), "stderr: {}", emit.stderr);
+    let js = std::fs::read_to_string(&emitted).unwrap();
+    assert!(js.contains("42n"), "{js}");
+    let outcome =
+        atto_studio::runner::run_file(&attoc, &node, &fixture("simple.atto"), &[], 30_000).unwrap();
+    assert!(outcome.succeeded(), "stderr: {}", outcome.stderr);
+}
+
+#[test]
+fn resolved_run_uses_env_paths() {
+    if skip("ATTOC") || skip("NODE") {
+        return;
+    }
+    let outcome = run_file_resolved(&fixture("simple.atto"), &[], 30_000).unwrap();
+    assert!(outcome.succeeded(), "stderr: {}", outcome.stderr);
+}
+
+#[test]
+fn real_oresfmt_formats_and_checks() {
+    if skip("ORESFMT") {
+        return;
+    }
+    let oresfmt = env_path("ORESFMT").unwrap();
+    assert_eq!(
+        probe(ToolKind::AttoFormat, &oresfmt).status,
+        atto_studio::atto_tools::ProbeStatus::Available {
+            version: atto_studio::atto_tools::Version {
+                major: 0,
+                minor: 1,
+                patch: 0,
+            },
+        }
+    );
+    let formatted = format_with_oresfmt(&oresfmt, &fixture("simple.atto"), 30_000).unwrap();
+    assert!(formatted.contains("fnc main() -> int"), "{formatted}");
+    let check = run_command(
+        &oresfmt,
+        &["--check", &fixture("simple.atto").to_string_lossy()],
+        30_000,
+    )
+    .unwrap();
+    assert_eq!(check.exit_code, Some(1), "fixture is not canonical");
+}
+
+#[test]
+fn real_atto_index_help_and_update() {
+    if skip("ATTO_INDEX") || skip("ATTOC") {
+        return;
+    }
+    let index = env_path("ATTO_INDEX").unwrap();
+    let help = run_command(&index, &["help"], 30_000).unwrap();
+    assert_eq!(help.exit_code, Some(0), "stderr: {}", help.stderr);
+    assert!(help.stdout.contains("atto-index"), "{}", help.stdout);
+    let dir = std::env::temp_dir().join(format!("atto-studio-real-index-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("index.db");
+    let outcome = run_command(
+        &index,
+        &[
+            "update",
+            &fixture("simple.atto").parent().unwrap().to_string_lossy(),
+            "--db",
+            &db.to_string_lossy(),
+            "--attoc",
+            &env_path("ATTOC").unwrap().to_string_lossy(),
+        ],
+        120_000,
+    )
+    .unwrap();
+    // This attoc build has no `--index` mode, so `update` exits 1
+    // after creating the DB; accept either a clean run or that
+    // documented capability gap, but never a silent success.
+    if outcome.exit_code != Some(0) {
+        assert!(
+            outcome.stderr.contains("--index"),
+            "unexpected failure: {}",
+            outcome.stderr
+        );
+    }
+    assert!(db.is_file() && db.metadata().map(|m| m.len() > 0).unwrap_or(false));
+}
+
+#[test]
+fn real_atto_debugger_help() {
+    if skip("ATTO_DEBUGGER") {
+        return;
+    }
+    let debugger = env_path("ATTO_DEBUGGER").unwrap();
+    let outcome = run_command(&debugger, &["--help"], 30_000).unwrap();
+    assert_eq!(outcome.exit_code, Some(0), "stderr: {}", outcome.stderr);
+    assert!(
+        outcome.stdout.contains("AttoDebugger") || outcome.stderr.contains("usage"),
+        "stdout: {} stderr: {}",
+        outcome.stdout,
+        outcome.stderr
+    );
+}
+
+#[test]
+fn real_atto_coverage_pr_usage() {
+    if skip("ATTO_COVERAGE") {
+        return;
+    }
+    let coverage = env_path("ATTO_COVERAGE").unwrap();
+    let outcome = run_command(&coverage, &[], 30_000).unwrap();
+    assert_eq!(outcome.exit_code, Some(1), "stderr: {}", outcome.stderr);
+    assert!(outcome.stderr.contains("usage"), "{}", outcome.stderr);
+}
+
+#[test]
+fn real_atto_profiler_help() {
+    if skip("ATTO_PROFILER") {
+        return;
+    }
+    let profiler = env_path("ATTO_PROFILER").unwrap();
+    let outcome = run_command(&profiler, &["--help"], 30_000).unwrap();
+    assert_eq!(outcome.exit_code, Some(0), "stderr: {}", outcome.stderr);
+    assert!(
+        outcome.stdout.contains("atto-profiler"),
+        "{}",
+        outcome.stdout
+    );
+}
+
+#[cfg(feature = "vendored-tools")]
+#[test]
+fn vendored_attoc_extracts_and_checks() {
+    let Some(attoc) = atto_studio::tools::extract_vendored("attoc") else {
+        eprintln!("SKIP: no attoc embedded at build time (set ATTOC when building with --features vendored-tools)");
+        return;
+    };
+    assert_eq!(
+        atto_studio::runner::check_file(&attoc, &fixture("simple.atto"), 30_000),
+        CheckVerdict::Accepted
+    );
+}
+
+#[test]
+fn resolved_tools_report_env_sources() {
+    if skip("ATTOC") {
+        return;
+    }
+    let tool = atto_studio::tools::resolve_attoc().unwrap();
+    assert_eq!(tool.source, atto_studio::tools::ToolSource::Env);
+    assert_eq!(tool.path, env_path("ATTOC").unwrap());
+}

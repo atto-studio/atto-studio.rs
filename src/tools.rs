@@ -1,0 +1,259 @@
+//! Tool resolution: env paths, a bundled tools directory, vendored
+//! binaries embedded at build time, and `PATH` — in that order.
+//!
+//! `attoc`, `node` and `oresfmt` are external programs. This module
+//! only locates them; it never shells out. With the `vendored-tools`
+//! feature, `build.rs` copies the binaries named by `ATTOC`, `ORESFMT`
+//! and `NODE` into the build output and embeds them with
+//! `include_bytes!`; [`extract_vendored`] materializes one into a
+//! bounded temp file at runtime. Without the feature (or without a
+//! source binary at build time) resolution falls back to env and
+//! `PATH`, exactly as before.
+
+use crate::atto_tools::ToolKind;
+use crate::runner::{self, CheckVerdict, RunOutcome, RunnerError};
+use std::path::{Path, PathBuf};
+
+/// Maximum size of a vendored binary accepted for extraction (512 MiB).
+pub const MAX_VENDORED_BYTES: usize = 512 * 1024 * 1024;
+
+/// Where a resolved tool came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolSource {
+    /// Explicit environment variable.
+    Env,
+    /// `ATTO_STUDIO_TOOLS_DIR` bundled directory.
+    BundledDir,
+    /// Binary embedded at build time via the `vendored-tools` feature.
+    Vendored,
+    /// Found by scanning `PATH`.
+    Path,
+}
+
+/// A resolved tool: its executable path and where it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedTool {
+    /// Executable path.
+    pub path: PathBuf,
+    /// Resolution source.
+    pub source: ToolSource,
+}
+
+/// Environment variable consulted for each tool kind.
+#[must_use]
+pub const fn env_var_for(kind: ToolKind) -> &'static str {
+    match kind {
+        ToolKind::Attoc => "ATTOC",
+        ToolKind::AttoIndex => "ATTO_INDEX",
+        ToolKind::AttoProfiler => "ATTO_PROFILER",
+        ToolKind::AttoDebugger => "ATTO_DEBUGGER",
+        ToolKind::AttoCoverage => "ATTO_COVERAGE",
+        ToolKind::AttoMcp => "ATTO_MCP",
+        ToolKind::AttoFormat => "ORESFMT",
+        ToolKind::AttoLsp => "ATTO_LSP",
+        ToolKind::AttoCheck => "ATTO_CHECK",
+        ToolKind::AttoRun => "ATTO_RUN",
+    }
+}
+
+/// Environment variable for the Node runtime.
+pub const NODE_ENV_VAR: &str = "NODE";
+
+/// Environment variable naming a directory holding bundled tools.
+pub const TOOLS_DIR_ENV_VAR: &str = "ATTO_STUDIO_TOOLS_DIR";
+
+/// Look for `name` inside one directory. Pure: no environment access.
+#[must_use]
+pub fn resolve_in(dir: &Path, name: &str) -> Option<PathBuf> {
+    let candidate = dir.join(name);
+    if candidate.is_file() {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+/// Scan a `PATH`-style string for `name`. Pure: no environment access.
+#[must_use]
+pub fn find_on_path(name: &str, path_var: &str) -> Option<PathBuf> {
+    for entry in std::env::split_paths(path_var) {
+        if let Some(found) = resolve_in(&entry, name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Resolve a tool kind: env var, bundled dir, vendored, then `PATH`.
+#[must_use]
+pub fn resolve_tool(kind: ToolKind) -> Option<ResolvedTool> {
+    let name = kind.executable();
+    if let Ok(value) = std::env::var(env_var_for(kind)) {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return Some(ResolvedTool {
+                path,
+                source: ToolSource::Env,
+            });
+        }
+    }
+    if let Ok(dir) = std::env::var(TOOLS_DIR_ENV_VAR) {
+        if let Some(path) = resolve_in(Path::new(&dir), name) {
+            return Some(ResolvedTool {
+                path,
+                source: ToolSource::BundledDir,
+            });
+        }
+    }
+    if let Some(path) = extract_vendored(name) {
+        return Some(ResolvedTool {
+            path,
+            source: ToolSource::Vendored,
+        });
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        if let Some(path) = find_on_path(name, &path_var) {
+            return Some(ResolvedTool {
+                path,
+                source: ToolSource::Path,
+            });
+        }
+    }
+    None
+}
+
+/// Resolve `attoc`.
+#[must_use]
+pub fn resolve_attoc() -> Option<ResolvedTool> {
+    resolve_tool(ToolKind::Attoc)
+}
+
+/// Resolve `node`.
+#[must_use]
+pub fn resolve_node() -> Option<ResolvedTool> {
+    if let Ok(value) = std::env::var(NODE_ENV_VAR) {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return Some(ResolvedTool {
+                path,
+                source: ToolSource::Env,
+            });
+        }
+    }
+    if let Ok(dir) = std::env::var(TOOLS_DIR_ENV_VAR) {
+        if let Some(path) = resolve_in(Path::new(&dir), "node") {
+            return Some(ResolvedTool {
+                path,
+                source: ToolSource::BundledDir,
+            });
+        }
+    }
+    if let Some(path) = extract_vendored("node") {
+        return Some(ResolvedTool {
+            path,
+            source: ToolSource::Vendored,
+        });
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        if let Some(path) = find_on_path("node", &path_var) {
+            return Some(ResolvedTool {
+                path,
+                source: ToolSource::Path,
+            });
+        }
+    }
+    None
+}
+
+/// Resolve `oresfmt` (the canonical `atto-format` binary).
+#[must_use]
+pub fn resolve_oresfmt() -> Option<ResolvedTool> {
+    resolve_tool(ToolKind::AttoFormat)
+}
+
+/// Check one `.atto` file with the resolved `attoc`. `NoVerdict` when
+/// no `attoc` can be resolved.
+#[must_use]
+pub fn check_file_resolved(path: &Path, timeout_ms: u64) -> CheckVerdict {
+    match resolve_attoc() {
+        Some(tool) => runner::check_file(&tool.path, path, timeout_ms),
+        None => CheckVerdict::NoVerdict,
+    }
+}
+
+/// Run an Atto program with the resolved `attoc` and `node`. Fails
+/// closed with [`RunnerError::SpawnFailed`] when either is missing.
+pub fn run_file_resolved(
+    path: &Path,
+    args: &[&str],
+    timeout_ms: u64,
+) -> Result<RunOutcome, RunnerError> {
+    let attoc = resolve_attoc().ok_or(RunnerError::SpawnFailed)?;
+    let node = resolve_node().ok_or(RunnerError::SpawnFailed)?;
+    runner::run_file(&attoc.path, &node.path, path, args, timeout_ms)
+}
+
+/// Format one file with the resolved `oresfmt --stdout`. Returns the
+/// canonical formatted source. Fails closed when `oresfmt` is missing
+/// or exits non-zero.
+pub fn format_with_oresfmt_resolved(path: &Path, timeout_ms: u64) -> Result<String, RunnerError> {
+    let tool = resolve_oresfmt().ok_or(RunnerError::SpawnFailed)?;
+    format_with_oresfmt(&tool.path, path, timeout_ms)
+}
+
+/// Format one file with an explicit `oresfmt` binary (`--stdout`).
+pub fn format_with_oresfmt(
+    oresfmt: &Path,
+    path: &Path,
+    timeout_ms: u64,
+) -> Result<String, RunnerError> {
+    let outcome = runner::run_command(oresfmt, &["--stdout", &path.to_string_lossy()], timeout_ms)?;
+    if !outcome.succeeded() {
+        return Err(RunnerError::SpawnFailed);
+    }
+    Ok(outcome.stdout)
+}
+
+#[cfg(feature = "vendored-tools")]
+fn vendored_bytes(name: &str) -> Option<&'static [u8]> {
+    let bytes: &'static [u8] = match name {
+        "attoc" => include_bytes!(concat!(env!("OUT_DIR"), "/attoc")),
+        "oresfmt" => include_bytes!(concat!(env!("OUT_DIR"), "/oresfmt")),
+        "node" => include_bytes!(concat!(env!("OUT_DIR"), "/node")),
+        _ => return None,
+    };
+    if bytes.is_empty() || bytes.len() > MAX_VENDORED_BYTES {
+        return None;
+    }
+    Some(bytes)
+}
+
+#[cfg(not(feature = "vendored-tools"))]
+fn vendored_bytes(_name: &str) -> Option<&'static [u8]> {
+    None
+}
+
+/// Materialize a vendored binary into a bounded temp file and return
+/// its path. Returns `None` when the feature is off, the binary was
+/// not embedded at build time, or extraction fails.
+#[must_use]
+pub fn extract_vendored(name: &str) -> Option<PathBuf> {
+    let bytes = vendored_bytes(name)?;
+    let dir = std::env::temp_dir().join(format!(
+        "atto-studio-vendored-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).ok()?;
+    let dest = dir.join(name);
+    std::fs::write(&dest, bytes).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).ok()?;
+    }
+    Some(dest)
+}

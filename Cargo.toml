@@ -14,6 +14,10 @@ canonical-format = ["dep:oreslang-format"]
 # Interactive terminal front end (`atto-studio-tui`) driving the `Gui`
 # shell. Off by default so the headless build keeps its minimal deps.
 tui = ["dep:ratatui", "dep:crossterm"]
+# Embed `attoc`/`oresfmt`/`node` binaries named by the ATTOC, ORESFMT
+# and NODE environment variables at build time (see build.rs). Off by
+# default; resolution falls back to env and PATH when disabled.
+vendored-tools = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

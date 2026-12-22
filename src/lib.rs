@@ -16,6 +16,7 @@ pub mod format;
 pub mod gui;
 pub mod integrations;
 pub mod runner;
+pub mod tools;
 #[cfg(feature = "tui")]
 pub mod tui;
 
