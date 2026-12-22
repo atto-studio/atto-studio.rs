@@ -16,7 +16,8 @@ Native Rust desktop IDE and integrated agent harness for [Atto Studio](https://g
 - **Easy Atto execution (`src/runner.rs`)**: argv-only `attoc --check` / `--emit=js` plus `node` execution, bounded output (256 KiB), timeout, and exit 0/1/2 verdict mapping (0 accepted, 1 recognized rejection, anything else no verdict). A non-accepted check never reaches execution.
 - **Upstream integrations (`src/integrations.rs`)**: versioned, fail-closed JSON contracts (schema v1, size/entry bounds, duplicate-id and identifier validation) for `atto-index.rs`, `atto-debugger.rs`, `atto-coverage.rs` and `atto-profiler.rs`. These are studio adapter contracts exercised with fixtures; they do not claim the upstream tools emit these exact shapes today.
 - **Headless CLI (`src/main.rs`)**: `check`, `fmt [--check]`, `highlight`, `run` (the latter requires `ATTOC` and `NODE` environment paths) and `gui` (renders one frame of the window shell for a file). Headless e2e tests (`tests/e2e.rs`) drive the `Workspace` core through open/edit/format-on-save/diagnostics/terminal/agent/snapshot-restore.
-- **Window shell (`src/gui.rs`)**: a `Gui` owns a `Workspace`, accepts `GuiEvent`s (open/activate/insert/format/check/save/close/resize/quit) and renders a bounded `Frame` (title bar, tab bar, editor with line numbers and diagnostic gutter, status bar) plus syntax-highlight spans. `run_script` is the desktop e2e harness; `tests/gui.rs` drives it through open/render/highlight, edit/check/format-on-save, dirty-close refusal, tab activation, resize and quit. No GUI crate is added, so `unsafe_code = "forbid"` and the dependency baseline hold; native windowing is NOT_EXECUTED.
+- **Window shell (`src/gui.rs`)**: a `Gui` owns a `Workspace`, accepts `GuiEvent`s (open/activate/insert/format/check/save/close/resize/quit) and renders a bounded `Frame` (title bar, tab bar, editor with line numbers and diagnostic gutter, status bar) plus syntax-highlight spans. `run_script` is the desktop e2e harness; `tests/gui.rs` drives it through open/render/highlight, edit/check/format-on-save, dirty-close refusal, tab activation, resize and quit.
+- **Terminal front end (`src/tui.rs`, `src/bin/atto-studio-tui.rs`)**: feature-gated behind `tui` (ratatui 0.29 + crossterm 0.28, off by default). `render_gui` draws the shell with syntax-highlight styles, diagnostic gutter and status bar; `handle_key` maps typing/Ctrl-S/Ctrl-F/Ctrl-C/Ctrl-Q to shell events. `tests/tui.rs` renders through ratatui's `TestBackend` and drives `handle_key`; the live binary was smoke-tested under a PTY (80×24 frame drawn, Ctrl-Q exits 0). Native windowing (AppKit/Win32/X11) is still NOT_EXECUTED.
 
 ## Build and test
 
@@ -47,8 +48,9 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 | Formatting: `cargo fmt --all -- --check` | VERIFIED (pass) |
 | Lints: `cargo clippy --all-targets --all-features -- -D warnings` | VERIFIED (pass) |
 | Lints: `cargo clippy --all-targets --no-default-features -- -D warnings` | VERIFIED (pass) |
-| Tests: `cargo test --all-targets --all-features` | VERIFIED (64 passed, 0 failed, incl. 7 `tests/gui.rs` desktop e2e) |
+| Tests: `cargo test --all-targets --all-features` | VERIFIED (68 passed, 0 failed, incl. 7 `tests/gui.rs` desktop e2e and 4 `tests/tui.rs` renderer e2e) |
 | Tests: `cargo test --all-targets --no-default-features` | VERIFIED (64 passed, 0 failed) |
+| TUI binary under PTY (`atto-studio-tui fixtures/atto-demo/simple.atto`, 80×24) | VERIFIED (frame drawn with styled spans; Ctrl-Q exits 0) |
 | Window shell: `cargo run -- gui fixtures/atto-demo/simple.atto` | VERIFIED (rendered 80x24 frame with tab bar, line numbers and status bar) |
 | Real `attoc` + `node` e2e (`ATTOC`/`NODE` set, `fixtures/atto-demo/simple.atto`) | VERIFIED (passed; `attoc --check` accepted, `--emit=js` + `node` succeeded) |
 | `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
@@ -56,7 +58,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 | `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
 | GitHub Actions CI on `ubuntu-latest` | VERIFIED (runs 50994353635 and 50994354212 passed for window-shell revision `ff82294` and its documentation commit `80f113d`) |
 | Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
-| Native GUI renderer/window | NOT_EXECUTED (window shell + text-frame renderer implemented and e2e-tested; no native windowing toolkit) |
+| Native GUI renderer/window | NOT_EXECUTED (window shell + text-frame renderer + ratatui TUI front end implemented and e2e-tested; no native windowing toolkit) |
 
 ## Known limitations and non-claims
 
