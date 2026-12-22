@@ -17,6 +17,7 @@ pub mod diagnostics;
 pub mod format;
 pub mod gui;
 pub mod integrations;
+pub mod profiler;
 pub mod runner;
 pub mod tools;
 #[cfg(feature = "tui")]

@@ -14,6 +14,7 @@ use crate::acol;
 use crate::atto_tools::ToolKind;
 use crate::debugger::{self, DebuggerSummary};
 use crate::integrations::IndexReport;
+use crate::profiler::{self, ProfilerAnalysis};
 use crate::runner::{self, CheckVerdict, RunOutcome, RunnerError};
 use std::path::{Path, PathBuf};
 
@@ -304,6 +305,32 @@ pub fn debugger_summarize_v1_resolved(
 ) -> Result<DebuggerSummary, RunnerError> {
     let tool = resolve_tool(ToolKind::AttoDebugger).ok_or(RunnerError::SpawnFailed)?;
     debugger_summarize_v1(&tool.path, capture, timeout_ms)
+}
+
+/// Analyze one profiler trace with a real `atto-profiler` binary
+/// (`analyze TRACE.json`) and parse its critical-path report.
+/// Fails closed on a non-zero exit or unparsable output.
+pub fn profiler_analyze(
+    profiler: &Path,
+    trace: &Path,
+    timeout_ms: u64,
+) -> Result<ProfilerAnalysis, RunnerError> {
+    let outcome =
+        runner::run_command(profiler, &["analyze", &trace.to_string_lossy()], timeout_ms)?;
+    if !outcome.succeeded() {
+        return Err(RunnerError::SpawnFailed);
+    }
+    profiler::parse_analysis(&outcome.stdout).map_err(|_| RunnerError::Io)
+}
+
+/// [`profiler_analyze`] with the resolved `atto-profiler` binary.
+/// Fails closed with [`RunnerError::SpawnFailed`] when none resolves.
+pub fn profiler_analyze_resolved(
+    trace: &Path,
+    timeout_ms: u64,
+) -> Result<ProfilerAnalysis, RunnerError> {
+    let tool = resolve_tool(ToolKind::AttoProfiler).ok_or(RunnerError::SpawnFailed)?;
+    profiler_analyze(&tool.path, trace, timeout_ms)
 }
 
 #[cfg(feature = "vendored-tools")]

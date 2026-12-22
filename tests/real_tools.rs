@@ -230,6 +230,22 @@ fn real_atto_coverage_pr_usage() {
 }
 
 #[test]
+fn real_atto_profiler_analyze_parses_trace() {
+    if skip("ATTO_PROFILER") {
+        return;
+    }
+    let profiler = env_path("ATTO_PROFILER").unwrap();
+    let analysis =
+        atto_studio::tools::profiler_analyze(&profiler, &fixture("trace.json"), 30_000).unwrap();
+    assert!(analysis.complete);
+    assert_eq!(analysis.dropped, 0);
+    assert_eq!(analysis.segment_count, 3);
+    assert_eq!(analysis.total_work_ns, 35);
+    assert_eq!(analysis.critical_path_work_ns, Some(30));
+    assert_eq!(analysis.critical_path, Some(vec![1, 3]));
+}
+
+#[test]
 fn real_atto_profiler_help() {
     if skip("ATTO_PROFILER") {
         return;
