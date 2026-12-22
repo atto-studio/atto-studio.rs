@@ -3,9 +3,11 @@
 //! This crate implements the editor/agent/terminal model without a GUI toolkit:
 //! versioned buffers, equal tab types, split panes, PTY lifecycle, agent session
 //! detaching, versioned adapters for atto-lang tooling and restart restoration.
-//! The window shell and text-frame renderer live in [`gui`]; native
-//! windowing (AppKit/Win32/X11) is a later milestone and is **not** claimed
-//! here. No Electron or mandatory webview is involved.
+//! The window shell and text-frame renderer live in [`gui`]; the
+//! native window front end lives in [`native`] behind the `native`
+//! feature (minifb's safe window API over Cocoa/Win32/X11, no
+//! `unsafe` in this crate). No Electron or mandatory webview is
+//! involved.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -18,6 +20,8 @@ pub mod diagnostics;
 pub mod format;
 pub mod gui;
 pub mod integrations;
+#[cfg(feature = "native")]
+pub mod native;
 pub mod profiler;
 pub mod runner;
 pub mod tools;

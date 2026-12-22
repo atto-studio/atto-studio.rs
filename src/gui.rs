@@ -6,10 +6,11 @@
 //! bar, editor area with line numbers and diagnostic gutter, status bar).
 //! Highlight spans from [`crate::format::tokenize`] are exposed on the
 //! frame so a native renderer can colour them; the text frame itself is
-//! plain. Native windowing (AppKit/Win32/X11) is **not** implemented here
-//! and is not claimed: this shell is the testable model a native front end
-//! would drive, and `unsafe_code = "forbid"` is preserved by adding no
-//! GUI crate.
+//! plain. The native window front end lives in [`crate::native`]
+//! behind the `native` feature (minifb's safe window API over
+//! Cocoa/Win32/X11); this shell remains the testable model it drives,
+//! and `unsafe_code = "forbid"` is preserved because minifb wraps the
+//! platform toolkit internally.
 
 use crate::diagnostics::{check_source, Diagnostic};
 use crate::format::{format_on_save, tokenize, HighlightSpan};
