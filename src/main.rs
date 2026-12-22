@@ -11,7 +11,8 @@ use atto_studio::runner::{run_file, CheckVerdict};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: atto-studio <check|fmt [--check]|highlight|run> <file.atto> [args...]";
+const USAGE: &str =
+    "usage: atto-studio <check|fmt [--check]|highlight|run|gui> <file.atto> [args...]";
 
 fn read_bounded(path: &str) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|_| format!("cannot read {path}"))?;
@@ -28,6 +29,7 @@ fn main() -> ExitCode {
         Some("fmt") => cmd_fmt(&args[1..]),
         Some("highlight") => cmd_highlight(&args[1..]),
         Some("run") => cmd_run(&args[1..]),
+        Some("gui") => cmd_gui(&args[1..]),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
@@ -140,6 +142,24 @@ fn cmd_highlight(args: &[String]) -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+fn cmd_gui(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    let mut gui = atto_studio::gui::Gui::new();
+    if let Err(err) = gui.handle(atto_studio::gui::GuiEvent::OpenFile(PathBuf::from(path))) {
+        eprintln!("atto-studio: {err:?}");
+        return ExitCode::from(2);
+    }
+    if let Err(err) = gui.handle(atto_studio::gui::GuiEvent::Check) {
+        eprintln!("atto-studio: {err:?}");
+        return ExitCode::from(2);
+    }
+    println!("{}", gui.render().render_text());
+    ExitCode::SUCCESS
 }
 
 fn cmd_run(args: &[String]) -> ExitCode {

@@ -3,7 +3,8 @@
 //! This crate implements the editor/agent/terminal model without a GUI toolkit:
 //! versioned buffers, equal tab types, split panes, PTY lifecycle, agent session
 //! detaching, versioned adapters for atto-lang tooling and restart restoration.
-//! The renderer and native window are a later milestone and are **not** claimed
+//! The window shell and text-frame renderer live in [`gui`]; native
+//! windowing (AppKit/Win32/X11) is a later milestone and is **not** claimed
 //! here. No Electron or mandatory webview is involved.
 
 #![forbid(unsafe_code)]
@@ -12,6 +13,7 @@
 pub mod atto_tools;
 pub mod diagnostics;
 pub mod format;
+pub mod gui;
 pub mod integrations;
 pub mod runner;
 
@@ -853,6 +855,27 @@ impl Workspace {
     #[must_use]
     pub fn active_pane(&self) -> &PaneId {
         &self.active_pane
+    }
+
+    /// The active tab of the active pane, if any.
+    #[must_use]
+    pub fn active_tab(&self) -> Option<TabId> {
+        self.panes
+            .get(&self.active_pane)
+            .and_then(|pane| pane.active.clone())
+    }
+
+    /// Make `tab` the active tab of the active pane.
+    pub fn activate_tab(&mut self, tab: &TabId) -> Result<(), StudioError> {
+        if !self.tabs.contains_key(tab) {
+            return Err(StudioError::NotFound);
+        }
+        let pane = self
+            .panes
+            .get_mut(&self.active_pane)
+            .ok_or(StudioError::NotFound)?;
+        pane.active = Some(tab.clone());
+        Ok(())
     }
 
     /// Panes.
