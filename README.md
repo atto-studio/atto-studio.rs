@@ -41,7 +41,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 - Date: 2026-12-21
 - Platform: macOS 26.6.2 arm64 (Apple Silicon)
 - Toolchain: rustc 1.98.0 (88d9e12ae 2026-08-18), cargo 1.98.0 (797e8a9bc 2026-08-05)
-- Implementation revision: `261783b` (vendored extraction e2e tests; this README status update is the following documentation-only commit)
+- Implementation revision: `3088338` (scripted native window e2e and vendored upstream tools; this README status update is the following documentation-only commit)
 - Source audit: no `LICENSE` file added (licensing pending); `#![forbid(unsafe_code)]`; crate lints deny `clippy::all` and `missing_docs`; shell-interpolation greps clean; `src` has no `unwrap`/`expect` (test code uses `expect` only in tests).
 - Evidence labels: `VERIFIED` = command executed locally with the stated outcome; `FAILED` = executed and failed (none at final verification); `NOT_EXECUTED` = not run or not available.
 
@@ -60,7 +60,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 | `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
 | `attoc --emit=js fixtures/atto-demo/main.atto` | FAILED (expected, documented): browser backend rejects namespace-scoped imports (`E_UNSUPPORTED`); `simple.atto` is the runnable fixture |
 | `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
-| GitHub Actions CI on `ubuntu-latest` | VERIFIED (runs 51038058169 and 51038058908 passed for revision `08d825e`, including the vendored extraction test commit `261783b`) |
+| GitHub Actions CI on `ubuntu-latest` | VERIFIED (runs 51042651447 and 51042651968 passed for revision `03876f0`, including the scripted native e2e / vendored upstream tools commit `3088338`) |
 | Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
 | Native GUI renderer/window | VERIFIED locally on macOS (native feature: `atto-studio-native --smoke 2` exits 0 after presenting 2 frames; `--script a,Escape` inserts `a` and `--script F2,Escape` on a broken source shows a diagnostic gutter in the final frame; renderer/key/script covered by `tests/native.rs`); screenshots and Windows runs NOT_EXECUTED |
 
