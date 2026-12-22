@@ -380,6 +380,72 @@ fn vendored_attoc_extracts_and_checks() {
     );
 }
 
+#[cfg(feature = "vendored-tools")]
+#[test]
+fn vendored_oresfmt_extracts_and_formats() {
+    let Some(oresfmt) = atto_studio::tools::extract_vendored("oresfmt") else {
+        eprintln!("SKIP: no oresfmt embedded at build time (set ORESFMT when building with --features vendored-tools)");
+        return;
+    };
+    let formatted = format_with_oresfmt(&oresfmt, &fixture("simple.atto"), 30_000).unwrap();
+    assert!(formatted.contains("fnc main() -> int"), "{formatted}");
+}
+
+#[cfg(feature = "vendored-tools")]
+#[test]
+fn vendored_attoc_and_node_extract_and_run() {
+    let (Some(attoc), Some(node)) = (
+        atto_studio::tools::extract_vendored("attoc"),
+        atto_studio::tools::extract_vendored("node"),
+    ) else {
+        eprintln!("SKIP: attoc/node not embedded at build time (set ATTOC/NODE when building with --features vendored-tools)");
+        return;
+    };
+    let outcome =
+        atto_studio::runner::run_file(&attoc, &node, &fixture("simple.atto"), &[], 30_000).unwrap();
+    assert!(outcome.succeeded(), "stderr: {}", outcome.stderr);
+}
+
+#[cfg(feature = "vendored-tools")]
+#[test]
+fn vendored_resolution_reports_vendored_source() {
+    // Only meaningful when no runtime env var can shadow the
+    // vendored copy: run the test binary with ATTOC/NODE/ORESFMT
+    // and ATTO_STUDIO_TOOLS_DIR unset after building with them set.
+    if ["ATTOC", "NODE", "ORESFMT", "ATTO_STUDIO_TOOLS_DIR"]
+        .iter()
+        .any(|var| std::env::var_os(var).is_some())
+    {
+        eprintln!("SKIP: runtime env vars set; vendored resolution would be shadowed");
+        return;
+    }
+    for (name, resolved) in [
+        ("attoc", atto_studio::tools::resolve_attoc()),
+        ("node", atto_studio::tools::resolve_node()),
+        ("oresfmt", atto_studio::tools::resolve_oresfmt()),
+    ] {
+        let Some(tool) = resolved else {
+            eprintln!("SKIP: {name} not embedded at build time");
+            return;
+        };
+        assert_eq!(
+            tool.source,
+            atto_studio::tools::ToolSource::Vendored,
+            "{name} should resolve from the vendored copy"
+        );
+    }
+    // The resolved (vendored) paths must actually execute.
+    assert_eq!(
+        atto_studio::tools::check_file_resolved(&fixture("simple.atto"), 30_000),
+        CheckVerdict::Accepted
+    );
+    let formatted =
+        atto_studio::tools::format_with_oresfmt_resolved(&fixture("simple.atto"), 30_000).unwrap();
+    assert!(formatted.contains("fnc main() -> int"), "{formatted}");
+    let outcome = run_file_resolved(&fixture("simple.atto"), &[], 30_000).unwrap();
+    assert!(outcome.succeeded(), "stderr: {}", outcome.stderr);
+}
+
 #[test]
 fn resolved_tools_report_env_sources() {
     if skip("ATTOC") {
