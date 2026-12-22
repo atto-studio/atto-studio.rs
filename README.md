@@ -41,7 +41,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 - Date: 2026-12-21
 - Platform: macOS 26.6.2 arm64 (Apple Silicon)
 - Toolchain: rustc 1.98.0 (88d9e12ae 2026-08-18), cargo 1.98.0 (797e8a9bc 2026-08-05)
-- Implementation revision: `78a24d4` (native highlight mapping; this README status update is the following documentation-only commit)
+- Implementation revision: `261783b` (vendored extraction e2e tests; this README status update is the following documentation-only commit)
 - Source audit: no `LICENSE` file added (licensing pending); `#![forbid(unsafe_code)]`; crate lints deny `clippy::all` and `missing_docs`; shell-interpolation greps clean; `src` has no `unwrap`/`expect` (test code uses `expect` only in tests).
 - Evidence labels: `VERIFIED` = command executed locally with the stated outcome; `FAILED` = executed and failed (none at final verification); `NOT_EXECUTED` = not run or not available.
 
@@ -60,7 +60,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 | `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
 | `attoc --emit=js fixtures/atto-demo/main.atto` | FAILED (expected, documented): browser backend rejects namespace-scoped imports (`E_UNSUPPORTED`); `simple.atto` is the runnable fixture |
 | `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
-| GitHub Actions CI on `ubuntu-latest` | VERIFIED (runs 51036729952 and 51036730587 passed for revision `c014b53`, including the native highlight implementation commit `78a24d4`) |
+| GitHub Actions CI on `ubuntu-latest` | VERIFIED (runs 51038058169 and 51038058908 passed for revision `08d825e`, including the vendored extraction test commit `261783b`) |
 | Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
 | Native GUI renderer/window | VERIFIED locally on macOS (native feature: `atto-studio-native --smoke 2` exits 0 after presenting 2 frames; renderer/key mapping covered by `tests/native.rs`); screenshots and Windows runs NOT_EXECUTED |
 
