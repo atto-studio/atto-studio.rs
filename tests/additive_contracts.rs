@@ -1,8 +1,7 @@
 //! Additive contract tests for `atto-studio` (public API only).
 
 use atto_studio::{
-    is_atto_file, user_approved, Edit, MockPty, PtyState, StudioError, TabId, TextBuffer,
-    Workspace,
+    is_atto_file, user_approved, Edit, MockPty, PtyState, StudioError, TabId, TextBuffer, Workspace,
 };
 use std::path::{Path, PathBuf};
 
@@ -40,9 +39,25 @@ fn tab_ids_validate_alphabet_and_length() {
 fn text_buffer_edits_require_current_revision_and_undo_redo() {
     let mut buffer = TextBuffer::new("file.txt", "hello world").expect("buffer");
     assert!(!buffer.is_dirty());
-    assert!(buffer.apply(1, &[Edit { offset: 0, delete: 5, insert: "hi".to_string() }]).is_err());
+    assert!(buffer
+        .apply(
+            1,
+            &[Edit {
+                offset: 0,
+                delete: 5,
+                insert: "hi".to_string()
+            }]
+        )
+        .is_err());
     let revision = buffer
-        .apply(0, &[Edit { offset: 0, delete: 5, insert: "hi".to_string() }])
+        .apply(
+            0,
+            &[Edit {
+                offset: 0,
+                delete: 5,
+                insert: "hi".to_string(),
+            }],
+        )
         .expect("apply");
     assert_eq!(revision, 1);
     assert_eq!(buffer.text, "hi world");
@@ -54,7 +69,14 @@ fn text_buffer_edits_require_current_revision_and_undo_redo() {
     assert!(buffer.apply(99, &[]).is_err());
     // Revision is 3 after apply + undo + redo.
     assert!(matches!(
-        buffer.apply(3, &[Edit { offset: 100, delete: 1, insert: "x".to_string() }]),
+        buffer.apply(
+            3,
+            &[Edit {
+                offset: 100,
+                delete: 1,
+                insert: "x".to_string()
+            }]
+        ),
         Err(StudioError::InvalidRange)
     ));
 }
@@ -63,16 +85,35 @@ fn text_buffer_edits_require_current_revision_and_undo_redo() {
 fn agent_patch_refuses_dirty_buffer_without_approval() {
     let mut buffer = TextBuffer::new("file.txt", "base").expect("buffer");
     buffer
-        .apply(0, &[Edit { offset: 0, delete: 0, insert: "x".to_string() }])
+        .apply(
+            0,
+            &[Edit {
+                offset: 0,
+                delete: 0,
+                insert: "x".to_string(),
+            }],
+        )
         .expect("edit");
     assert!(buffer.is_dirty());
     assert!(buffer
-        .apply_agent_patch(1, &[Edit { offset: 0, delete: 0, insert: "y".to_string() }], None)
+        .apply_agent_patch(
+            1,
+            &[Edit {
+                offset: 0,
+                delete: 0,
+                insert: "y".to_string()
+            }],
+            None
+        )
         .is_err());
     buffer
         .apply_agent_patch(
             1,
-            &[Edit { offset: 0, delete: 0, insert: "y".to_string() }],
+            &[Edit {
+                offset: 0,
+                delete: 0,
+                insert: "y".to_string(),
+            }],
             Some(user_approved()),
         )
         .expect("approved patch");
@@ -107,7 +148,9 @@ fn workspace_opens_terminal_and_tracks_panes() {
     let tab = workspace.open_terminal(80, 24).expect("terminal");
     assert!(workspace.terminal(&tab).is_ok());
     assert!(workspace.tabs().contains_key(&tab));
-    assert!(workspace.open_file(temp_dir("missing").join("nope.txt")).is_err());
+    assert!(workspace
+        .open_file(temp_dir("missing").join("nope.txt"))
+        .is_err());
 }
 
 #[test]
@@ -120,7 +163,14 @@ fn text_buffer_save_and_external_change_detection() {
     assert!(!buffer.check_external_change(b"on disk").expect("check"));
     assert!(buffer.check_external_change(b"changed").expect("check"));
     buffer
-        .apply(0, &[Edit { offset: 0, delete: 0, insert: "x".to_string() }])
+        .apply(
+            0,
+            &[Edit {
+                offset: 0,
+                delete: 0,
+                insert: "x".to_string(),
+            }],
+        )
         .expect("edit");
     buffer.save().expect("save");
     assert!(!buffer.is_dirty());
