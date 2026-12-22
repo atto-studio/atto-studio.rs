@@ -1,0 +1,5 @@
+use namespace fee;
+
+pub fnc amount(): int {
+  return 3;
+}

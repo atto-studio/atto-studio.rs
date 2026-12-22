@@ -2,11 +2,68 @@
 
 Native Rust desktop IDE and integrated agent harness for [Atto Studio](https://github.com/atto-studio).
 
-**Rust prototype.** The desktop core defines file, chat and terminal tabs and a versioned in-memory buffer. The host must allocate unique document IDs and authenticate review decisions. No window, PTY or disk writes yet. The broader capabilities and acceptance criteria below remain design goals.
+> Status: headless desktop IDE core with embedded Atto formatting, an `attoc` runner, upstream-tool integrations and a headless CLI. The native renderer/window is not implemented; GUI rendering is NOT_EXECUTED. Nothing is published; Linux CI passed on GitHub Actions for the previous revision; Windows and other non-host platforms are NOT_EXECUTED.
 
-## Local checks
+## Implementation status
 
-With stable Rust and Cargo installed, run `cargo test --all-targets` from the repository root. The first build fetches pinned Git dependencies.
+- Bounded versioned `TextBuffer` with undo/redo, content digests and compare-and-swap patch application.
+- Equal tab types for source, agent and terminal surfaces, split panes, PTY lifecycle and agent session detach/reattach.
+- Versioned adapters for atto-lang tooling and restart state restoration.
+- Review flow from the earlier prototype is covered through the current buffer and approval-token APIs: overwriting unsaved edits requires an explicit approval token, stale reviews are rejected without mutation, and the `Atto` fixtures remain validated with `attoc`. The prototype's standalone helper types are superseded.
+- Bundled `.atto` demo fixtures (`fixtures/atto-demo/`); `main.atto` checked with local `attoc --check`.
+- **Formatting (`src/format.rs`)**: the canonical `atto-format` formatter (`atto-lang/atto-format.rs`, package `oreslang-format`, pinned rev `f456a72ae9e6086a9b759a2303f5d709c300c30d`) is embedded behind the default `canonical-format` feature; `--no-default-features` falls back to a bounded in-crate lexical formatter (indentation/blank-line normalization only, not canonical). `format_on_save` is revision-checked through `TextBuffer::apply` and fails with `StudioError::FormatFailed` (`"format_failed"`) without mutating the buffer. A tokenizer provides syntax-highlighting spans.
+- **Obvious compile issues (`src/diagnostics.rs`)**: unbalanced delimiters, unterminated strings/comments, missing return types and tab indentation. This is a pre-check only; `attoc` remains authoritative when available.
+- **Easy Atto execution (`src/runner.rs`)**: argv-only `attoc --check` / `--emit=js` plus `node` execution, bounded output (256 KiB), timeout, and exit 0/1/2 verdict mapping (0 accepted, 1 recognized rejection, anything else no verdict). A non-accepted check never reaches execution.
+- **Upstream integrations (`src/integrations.rs`)**: versioned, fail-closed JSON contracts (schema v1, size/entry bounds, duplicate-id and identifier validation) for `atto-index.rs`, `atto-debugger.rs`, `atto-coverage.rs` and `atto-profiler.rs`. These are studio adapter contracts exercised with fixtures; they do not claim the upstream tools emit these exact shapes today.
+- **Headless CLI (`src/main.rs`)**: `check`, `fmt [--check]`, `highlight` and `run` (the latter requires `ATTOC` and `NODE` environment paths). Headless e2e tests (`tests/e2e.rs`) drive the `Workspace` core through open/edit/format-on-save/diagnostics/terminal/agent/snapshot-restore; GUI rendering remains NOT_EXECUTED.
+
+## Build and test
+
+Use a current stable Rust toolchain (verified with rustc/cargo 1.98.0):
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-targets --all-features
+# Lexical-formatter-only configuration (no canonical-format dependency):
+cargo clippy --all-targets --no-default-features -- -D warnings
+cargo test --all-targets --no-default-features
+```
+
+The real `attoc` + `node` end-to-end test is environment-gated: it runs only when `ATTOC` and `NODE` are set, and is skipped otherwise. CI never requires `attoc`.
+
+## Verification record
+
+- Date: 2026-12-21
+- Platform: macOS 26.6.2 arm64 (Apple Silicon)
+- Toolchain: rustc 1.98.0 (88d9e12ae 2026-08-18), cargo 1.98.0 (797e8a9bc 2026-08-05)
+- Implementation revision: `4392d8d32a68ada8125beeae499e1961ce6567bf` (this README status update is the following documentation-only commit)
+- Source audit: no `LICENSE` file added (licensing pending); `#![forbid(unsafe_code)]`; crate lints deny `clippy::all` and `missing_docs`; shell-interpolation greps clean; `src` has no `unwrap`/`expect` (test code uses `expect` only in tests).
+- Evidence labels: `VERIFIED` = command executed locally with the stated outcome; `FAILED` = executed and failed (none at final verification); `NOT_EXECUTED` = not run or not available.
+
+| Check | Outcome |
+| --- | --- |
+| Formatting: `cargo fmt --all -- --check` | VERIFIED (pass) |
+| Lints: `cargo clippy --all-targets --all-features -- -D warnings` | VERIFIED (pass) |
+| Lints: `cargo clippy --all-targets --no-default-features -- -D warnings` | VERIFIED (pass) |
+| Tests: `cargo test --all-targets --all-features` | VERIFIED (57 passed, 0 failed) |
+| Tests: `cargo test --all-targets --no-default-features` | VERIFIED (57 passed, 0 failed) |
+| Real `attoc` + `node` e2e (`ATTOC`/`NODE` set, `fixtures/atto-demo/simple.atto`) | VERIFIED (passed; `attoc --check` accepted, `--emit=js` + `node` succeeded) |
+| `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
+| `attoc --emit=js fixtures/atto-demo/main.atto` | FAILED (expected, documented): browser backend rejects namespace-scoped imports (`E_UNSUPPORTED`); `simple.atto` is the runnable fixture |
+| `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
+| GitHub Actions CI on `ubuntu-latest` | VERIFIED (run 50930159087 passed for implementation revision `4392d8d32a68ada8125beeae499e1961ce6567bf`; run 50931965925 passed for the preceding documentation commit) |
+| Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
+| Native GUI renderer/window | NOT_EXECUTED (headless core and CLI only) |
+
+## Known limitations and non-claims
+
+- Native GUI renderer and window shell are not implemented; there are no screenshots or desktop UI claims. E2E coverage is headless only.
+- No live model provider or real terminal UI is included; terminal/agent lifecycle is modeled in-process.
+- `attoc` and `node` are external tools, not vendored; `run` and the authoritative `check` path require them via environment paths. The diagnostics pre-check is not a type checker.
+- Integration parsers define studio-side adapter contracts; upstream tools have not been observed emitting these exact JSON shapes.
+- Linux CI passed on GitHub Actions for the previous revision; Windows builds/tests are NOT_EXECUTED.
+
 
 ## Scope and ownership
 
