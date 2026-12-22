@@ -16,10 +16,11 @@
 //! Keys: printable characters insert text, `Escape` quits, `F1`
 //! formats, `F2` checks, `F3` saves (format-on-save). Lowercase
 //! letters are drawn with the uppercase glyph in this first
-//! version; highlight spans from [`crate::format::tokenize`] are
-//! available on [`crate::gui::Frame`] for a future coloured
-//! renderer but are not yet mapped onto frame lines here.
+//! version. Highlight spans from [`crate::format::tokenize`] are
+//! mapped onto frame lines by [`render_frame_to_buffer`] using the
+//! same palette as the TUI front end.
 
+use crate::format::{HighlightSpan, TokenKind};
 use crate::gui::{Frame, Gui, GuiEvent};
 use crate::StudioError;
 use minifb::{Key, KeyRepeat, Window, WindowOptions};
@@ -38,15 +39,52 @@ pub const COLOR_FOREGROUND: u32 = 0xE6_E6_E6;
 pub const COLOR_BAR_BACKGROUND: u32 = 0x2A_34_40;
 /// Diagnostic gutter (`!`) foreground colour.
 pub const COLOR_DIAGNOSTIC: u32 = 0xFF_6B_6B;
+/// Keyword foreground colour (mirrors the TUI palette).
+pub const COLOR_KEYWORD: u32 = 0xFF_66_FF;
+/// String literal foreground colour.
+pub const COLOR_STRING: u32 = 0x66_FF_66;
+/// Comment foreground colour.
+pub const COLOR_COMMENT: u32 = 0x88_88_88;
+/// Numeric literal foreground colour.
+pub const COLOR_NUMBER: u32 = 0xFF_FF_66;
+/// Identifier foreground colour.
+pub const COLOR_IDENTIFIER: u32 = 0x66_CC_FF;
+/// Punctuation/operator foreground colour.
+pub const COLOR_PUNCT: u32 = 0x66_FF_FF;
+
+/// Foreground colour for a highlight token kind.
+#[must_use]
+pub const fn color_for_kind(kind: TokenKind) -> u32 {
+    match kind {
+        TokenKind::Keyword => COLOR_KEYWORD,
+        TokenKind::String => COLOR_STRING,
+        TokenKind::Comment => COLOR_COMMENT,
+        TokenKind::Number => COLOR_NUMBER,
+        TokenKind::Identifier => COLOR_IDENTIFIER,
+        TokenKind::Punct => COLOR_PUNCT,
+    }
+}
 
 /// Render a frame into a row-major `0xRRGGBB` pixel buffer of the
 /// given size. Lines beyond the buffer height are clipped; the
-/// first and last lines are drawn as bars. Pure: no window needed.
+/// first and last lines are drawn as bars. Highlight spans are
+/// mapped onto editor lines (source line `n` is frame row `n + 1`,
+/// after the 8-character gutter prefix) and coloured by token
+/// kind; the diagnostic gutter `!` stays red. Pure: no window
+/// needed.
 #[must_use]
 pub fn render_frame_to_buffer(frame: &Frame, width: usize, height: usize) -> Vec<u32> {
     let mut buffer = vec![COLOR_BACKGROUND; width.saturating_mul(height)];
     let rows = height / CELL_HEIGHT;
     let cols = width / CELL_WIDTH;
+    let ranges: Vec<(usize, usize, usize, u32)> = frame
+        .spans
+        .iter()
+        .filter_map(|span| {
+            span_frame_range(frame, span)
+                .map(|(row, start, end)| (row, start, end, color_for_kind(span.kind)))
+        })
+        .collect();
     for (row, line) in frame.lines.iter().enumerate().take(rows) {
         let is_bar = row == 0 || row + 1 == frame.lines.len();
         if is_bar {
@@ -54,12 +92,17 @@ pub fn render_frame_to_buffer(frame: &Frame, width: usize, height: usize) -> Vec
                 buffer[row * CELL_HEIGHT * width + x] = COLOR_BAR_BACKGROUND;
             }
         }
-        let foreground = if line.starts_with('!') {
-            COLOR_DIAGNOSTIC
-        } else {
-            COLOR_FOREGROUND
-        };
         for (col, ch) in line.chars().take(cols).enumerate() {
+            let foreground = if col == 0 && line.starts_with('!') {
+                COLOR_DIAGNOSTIC
+            } else if let Some((_, _, _, color)) = ranges
+                .iter()
+                .find(|(range_row, start, end, _)| *range_row == row && *start <= col && col < *end)
+            {
+                *color
+            } else {
+                COLOR_FOREGROUND
+            };
             draw_glyph(
                 &mut buffer,
                 width,
@@ -71,6 +114,25 @@ pub fn render_frame_to_buffer(frame: &Frame, width: usize, height: usize) -> Vec
         }
     }
     buffer
+}
+
+/// Map a highlight span to frame coordinates: `(row, start_col,
+/// end_col)` with `end_col` exclusive. Source line `n` (1-based)
+/// is frame row `n + 1` (title and tab bars precede it) and the
+/// source text starts at frame column 8, after the gutter prefix.
+/// The span's byte column is converted through the frame line's
+/// own text so multi-byte characters stay aligned. Returns `None`
+/// when the span falls outside the rendered frame.
+fn span_frame_range(frame: &Frame, span: &HighlightSpan) -> Option<(usize, usize, usize)> {
+    let row = span.line.checked_add(1)?;
+    let line = frame.lines.get(row)?;
+    let source: String = line.chars().skip(8).collect();
+    let mut byte_index = span.column.saturating_sub(1).min(source.len());
+    while byte_index > 0 && !source.is_char_boundary(byte_index) {
+        byte_index -= 1;
+    }
+    let start = 8 + source[..byte_index].chars().count();
+    Some((row, start, start + span.text.chars().count()))
 }
 
 fn draw_glyph(buffer: &mut [u32], width: usize, x0: usize, y0: usize, ch: char, color: u32) {

@@ -5,7 +5,8 @@
 use atto_studio::gui::{Gui, GuiEvent};
 use atto_studio::native::{
     glyph, handle_native_key, key_to_event, render_frame_to_buffer, COLOR_BACKGROUND,
-    COLOR_BAR_BACKGROUND, COLOR_DIAGNOSTIC, COLOR_FOREGROUND,
+    COLOR_BAR_BACKGROUND, COLOR_DIAGNOSTIC, COLOR_FOREGROUND, COLOR_IDENTIFIER, COLOR_KEYWORD,
+    COLOR_NUMBER, COLOR_STRING,
 };
 use minifb::Key;
 use std::path::PathBuf;
@@ -54,6 +55,48 @@ fn diagnostic_gutter_line_is_red() {
         buffer.contains(&COLOR_DIAGNOSTIC),
         "diagnostic gutter should be drawn in red"
     );
+}
+
+#[test]
+fn highlight_spans_color_frame_lines() {
+    let mut gui = Gui::new();
+    gui.handle(GuiEvent::OpenFile(fixture("simple.atto")))
+        .unwrap();
+    let frame = gui.render();
+    assert!(!frame.spans.is_empty());
+    let width = 120usize;
+    let buffer = render_frame_to_buffer(&frame, width, 64);
+    // `fnc` is source line 1, frame row 2, frame column 8; its
+    // first glyph row is 0b11111, so pixel (48, 16) is keyword.
+    assert_eq!(buffer[16 * width + 48], COLOR_KEYWORD);
+    // `42` is source line 2, frame row 3, frame column 17; the
+    // `4` glyph's first row is 0b00010, so pixel (105, 24) is number.
+    assert_eq!(buffer[24 * width + 105], COLOR_NUMBER);
+    // `main` (identifier) is drawn in the identifier colour.
+    assert!(buffer.contains(&COLOR_IDENTIFIER));
+    assert!(buffer.contains(&COLOR_KEYWORD));
+    assert!(buffer.contains(&COLOR_NUMBER));
+}
+
+#[test]
+fn highlight_spans_color_strings_in_temp_file() {
+    let path = std::env::temp_dir().join(format!(
+        "atto-studio-native-highlight-{}.atto",
+        std::process::id()
+    ));
+    std::fs::write(
+        &path,
+        "fnc main(): int {\n  let s = \"hi\";\n  return 1;\n}\n",
+    )
+    .unwrap();
+    let mut gui = Gui::new();
+    gui.handle(GuiEvent::OpenFile(path.clone())).unwrap();
+    let buffer = render_frame_to_buffer(&gui.render(), 120, 64);
+    assert!(
+        buffer.contains(&COLOR_STRING),
+        "string literal should be green"
+    );
+    let _ = std::fs::remove_file(path);
 }
 
 #[test]
