@@ -16,6 +16,8 @@ pub mod format;
 pub mod gui;
 pub mod integrations;
 pub mod runner;
+#[cfg(feature = "tui")]
+pub mod tui;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
