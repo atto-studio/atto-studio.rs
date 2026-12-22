@@ -146,9 +146,14 @@ pub fn run_command(
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(RunnerError::SpawnFailed);
+                // Transient wait error (e.g. EINTR): keep polling
+                // until the deadline instead of failing the run.
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(RunnerError::TimedOut);
+                }
+                std::thread::sleep(Duration::from_millis(10));
             }
         }
     }

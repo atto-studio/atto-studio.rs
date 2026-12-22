@@ -261,9 +261,14 @@ fn run_probe(kind: ToolKind, path: &Path, timeout_ms: u64) -> ProbeStatus {
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return ProbeStatus::Unavailable;
+                // Transient wait error (e.g. EINTR): keep polling
+                // until the deadline instead of failing the probe.
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return ProbeStatus::TimedOut;
+                }
+                std::thread::sleep(Duration::from_millis(10));
             }
         }
     }
