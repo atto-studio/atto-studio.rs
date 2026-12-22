@@ -85,5 +85,7 @@ jobs:
       - name: Build native binary
         run: cargo build --features native --bin atto-studio-native
 
-      - name: Run native tests (headless; live smoke skips without a display)
+      - name: Run native tests (live window smoke enabled)
+        env:
+          ATTO_STUDIO_NATIVE_SMOKE: "1"
         run: cargo test --features native --test native
