@@ -40,7 +40,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 - Date: 2026-12-21
 - Platform: macOS 26.6.2 arm64 (Apple Silicon)
 - Toolchain: rustc 1.98.0 (88d9e12ae 2026-08-18), cargo 1.98.0 (797e8a9bc 2026-08-05)
-- Implementation revision: `8f533e3` (tool resolution, vendored tools and real upstream e2e; this README status update is the following documentation-only commit)
+- Implementation revision: `caa4e37` (atto-index ACOL end-to-end wiring; this README status update is the following documentation-only commit)
 - Source audit: no `LICENSE` file added (licensing pending); `#![forbid(unsafe_code)]`; crate lints deny `clippy::all` and `missing_docs`; shell-interpolation greps clean; `src` has no `unwrap`/`expect` (test code uses `expect` only in tests).
 - Evidence labels: `VERIFIED` = command executed locally with the stated outcome; `FAILED` = executed and failed (none at final verification); `NOT_EXECUTED` = not run or not available.
 
@@ -59,7 +59,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 | `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
 | `attoc --emit=js fixtures/atto-demo/main.atto` | FAILED (expected, documented): browser backend rejects namespace-scoped imports (`E_UNSUPPORTED`); `simple.atto` is the runnable fixture |
 | `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
-| GitHub Actions CI on `ubuntu-latest` | VERIFIED (runs 51012947636 and 51012948096 passed for revision `8f533e3`) |
+| GitHub Actions CI on `ubuntu-latest` | VERIFIED (runs 51021193795 and 51021194174 passed for revision `8f8c474`, including the ACOL implementation commit `caa4e37`) |
 | Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
 | Native GUI renderer/window | NOT_EXECUTED (window shell + text-frame renderer + ratatui TUI front end implemented and e2e-tested; no native windowing toolkit) |
 
