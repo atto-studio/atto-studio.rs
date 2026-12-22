@@ -58,7 +58,7 @@ jobs:
           identify native-screenshot.png
 
       - name: Upload native evidence
-        uses: actions/upload-artifact@043fb46d1aea9860ce815d280d8d7a50c5274311 # v4
+        uses: actions/upload-artifact@v4
         with:
           name: native-linux-xvfb-evidence
           path: |
