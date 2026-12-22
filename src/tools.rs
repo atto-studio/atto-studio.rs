@@ -12,6 +12,7 @@
 
 use crate::acol;
 use crate::atto_tools::ToolKind;
+use crate::coverage::{self, CoverageDelta};
 use crate::debugger::{self, DebuggerSummary};
 use crate::integrations::IndexReport;
 use crate::profiler::{self, ProfilerAnalysis};
@@ -331,6 +332,70 @@ pub fn profiler_analyze_resolved(
 ) -> Result<ProfilerAnalysis, RunnerError> {
     let tool = resolve_tool(ToolKind::AttoProfiler).ok_or(RunnerError::SpawnFailed)?;
     profiler_analyze(&tool.path, trace, timeout_ms)
+}
+
+/// Compare two exact candidate maps with a real `atto-coverage-pr`
+/// binary and parse its `atto-pr-coverage-delta-v1` report. The
+/// database must already contain both maps and their runs (imported
+/// with `atto-coverage import-map` / `import-run`). Fails closed on
+/// a non-zero exit or unparsable output.
+#[allow(clippy::too_many_arguments)]
+pub fn coverage_pr_delta(
+    coverage_pr: &Path,
+    db: &Path,
+    base_map: &str,
+    head_map: &str,
+    base_tree: &str,
+    head_tree: &str,
+    base_manifest: &str,
+    head_manifest: &str,
+    timeout_ms: u64,
+) -> Result<CoverageDelta, RunnerError> {
+    let outcome = runner::run_command(
+        coverage_pr,
+        &[
+            &db.to_string_lossy(),
+            base_map,
+            head_map,
+            base_tree,
+            head_tree,
+            base_manifest,
+            head_manifest,
+        ],
+        timeout_ms,
+    )?;
+    if !outcome.succeeded() {
+        return Err(RunnerError::SpawnFailed);
+    }
+    coverage::parse_delta(&outcome.stdout).map_err(|_| RunnerError::Io)
+}
+
+/// [`coverage_pr_delta`] with the resolved `atto-coverage-pr`
+/// binary. Fails closed with [`RunnerError::SpawnFailed`] when none
+/// resolves.
+#[allow(clippy::too_many_arguments)]
+pub fn coverage_pr_delta_resolved(
+    db: &Path,
+    base_map: &str,
+    head_map: &str,
+    base_tree: &str,
+    head_tree: &str,
+    base_manifest: &str,
+    head_manifest: &str,
+    timeout_ms: u64,
+) -> Result<CoverageDelta, RunnerError> {
+    let tool = resolve_tool(ToolKind::AttoCoverage).ok_or(RunnerError::SpawnFailed)?;
+    coverage_pr_delta(
+        &tool.path,
+        db,
+        base_map,
+        head_map,
+        base_tree,
+        head_tree,
+        base_manifest,
+        head_manifest,
+        timeout_ms,
+    )
 }
 
 #[cfg(feature = "vendored-tools")]

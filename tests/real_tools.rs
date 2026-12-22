@@ -3,13 +3,16 @@
 //! Every test is skipped (with a `SKIP` message) unless the relevant
 //! binary is provided through the environment: `ATTOC`, `NODE`,
 //! `ORESFMT`, `ATTO_INDEX`, `ATTO_DEBUGGER`, `ATTO_COVERAGE`,
-//! `ATTO_PROFILER`. CI does not set these; run locally with the
-//! upstream tools built, e.g.:
+//! `ATTO_COVERAGE_MAIN` (the `atto-coverage` importer, used only by
+//! the coverage delta test), `ATTO_PROFILER`. CI does not set these;
+//! run locally with the upstream tools built, e.g.:
 //!
 //! ```text
 //! ATTOC=.../attoc NODE=$(which node) ORESFMT=.../oresfmt \
 //! ATTO_INDEX=.../atto-index ATTO_DEBUGGER=.../atto-debugger \
-//! ATTO_COVERAGE=.../atto-coverage-pr ATTO_PROFILER=.../atto-profiler \
+//! ATTO_COVERAGE=.../atto-coverage-pr \
+//! ATTO_COVERAGE_MAIN=.../atto-coverage \
+//! ATTO_PROFILER=.../atto-profiler \
 //! cargo test --test real_tools
 //! ```
 
@@ -227,6 +230,78 @@ fn real_atto_coverage_pr_usage() {
     let outcome = run_command(&coverage, &[], 30_000).unwrap();
     assert_eq!(outcome.exit_code, Some(1), "stderr: {}", outcome.stderr);
     assert!(outcome.stderr.contains("usage"), "{}", outcome.stderr);
+}
+
+#[test]
+fn real_atto_coverage_pr_delta_parses_hit_loss() {
+    if skip("ATTO_COVERAGE") || skip("ATTO_COVERAGE_MAIN") {
+        return;
+    }
+    let coverage_pr = env_path("ATTO_COVERAGE").unwrap();
+    let coverage = env_path("ATTO_COVERAGE_MAIN").unwrap();
+    let dir =
+        std::env::temp_dir().join(format!("atto-studio-real-coverage-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("coverage.sqlite");
+    let import_map = |map: &str| -> String {
+        let outcome = run_command(
+            &coverage,
+            &[
+                "import-map",
+                &db.to_string_lossy(),
+                &fixture(map).to_string_lossy(),
+            ],
+            30_000,
+        )
+        .unwrap();
+        assert!(outcome.succeeded(), "stderr: {}", outcome.stderr);
+        outcome.stdout.trim().to_string()
+    };
+    let base_map = import_map("base.map.json");
+    let head_map = import_map("head.map.json");
+    let import_run = |run_id: &str, map_id: &str, hits: u32| {
+        let run = dir.join(format!("{run_id}.run.json"));
+        std::fs::write(
+            &run,
+            format!(
+                r#"{{"version":1,"run_id":"{run_id}","map_id":"{map_id}","test_id":"test","complete":true,"passed":true,"lost_events":0,"hits":[{hits}]}}"#
+            ),
+        )
+        .unwrap();
+        let outcome = run_command(
+            &coverage,
+            &["import-run", &db.to_string_lossy(), &run.to_string_lossy()],
+            30_000,
+        )
+        .unwrap();
+        assert!(outcome.succeeded(), "stderr: {}", outcome.stderr);
+    };
+    import_run("base", &base_map, 1);
+    import_run("head", &head_map, 0);
+    let delta = atto_studio::tools::coverage_pr_delta(
+        &coverage_pr,
+        &db,
+        &base_map,
+        &head_map,
+        &"1".repeat(40),
+        &"2".repeat(40),
+        &"3".repeat(64),
+        &"4".repeat(64),
+        30_000,
+    )
+    .unwrap();
+    assert_eq!(delta.schema, "atto-pr-coverage-delta-v1");
+    assert_eq!(delta.base_map, base_map);
+    assert_eq!(delta.head_map, head_map);
+    assert!(delta.base_has_eligible_run && delta.head_has_eligible_run);
+    assert!(!delta.merge_eligible);
+    assert_eq!(delta.changes.len(), 1);
+    assert_eq!(delta.changes[0].semantic_id, "k");
+    assert_eq!(delta.changes[0].before, "observed");
+    assert_eq!(delta.changes[0].after, "not_observed");
+    assert!(delta.changes[0].observed_hit_loss);
+    assert!(delta.changes[0].same_test_id_set_hit_loss);
+    assert!(delta.changes[0].clean_cohort_hit_loss);
 }
 
 #[test]

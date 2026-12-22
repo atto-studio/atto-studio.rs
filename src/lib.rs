@@ -12,6 +12,7 @@
 
 pub mod acol;
 pub mod atto_tools;
+pub mod coverage;
 pub mod debugger;
 pub mod diagnostics;
 pub mod format;
