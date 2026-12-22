@@ -1,99 +1,146 @@
-//! External contract tests for the editor buffer.
+//! Contract tests for the stable public surface of `atto-studio`.
 //!
-//! `Buffer` combines the protocol's conflict taxonomy with the sandbox's
-//! review grant: local edits go through `edit`, agent patches go through
-//! `apply` with an approval. These tests pin both paths and the exact
-//! `Rejection` each failure mode produces.
+//! These pin the contract that other repos and future refactors depend on:
+//! the README section structure, the stable `StudioError` codes, the size
+//! and limit constants, and identifier validation rules. Behavioral tests
+//! (buffer round-trips, undo/redo, snapshots, PTY and agent flows) live in
+//! `tests/studio.rs` and `tests/e2e.rs` and are intentionally not repeated
+//! here.
 
-use atto_studio::{Buffer, Rejection};
-use atto_studio_protocol::{Conflict, Patch};
-use atto_studio_sandbox::Approval;
+use std::path::Path;
 
-fn patch(document: u64, revision: u64, replacement: &str) -> Patch {
-    Patch {
-        document,
-        revision,
-        replacement: replacement.to_owned(),
+use atto_studio::{
+    is_atto_file, PaneId, StudioError, TabId, MAX_BUFFER_BYTES, MAX_SNAPSHOT_BYTES, MAX_TABS,
+    MAX_TERMINAL_OUTPUT, MAX_UNDO,
+};
+
+/// Read the README, skipping fenced code blocks so that `#` lines inside
+/// examples are not mistaken for headings.
+fn readme_headings() -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md");
+    let text = std::fs::read_to_string(path).expect("README.md must exist");
+    let mut headings = Vec::new();
+    let mut in_fence = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        if line.starts_with('#') {
+            headings.push(line.to_string());
+        }
     }
+    headings
 }
 
 #[test]
-fn fresh_buffer_starts_at_revision_zero() {
-    let buffer = Buffer::open(1, "base".into(), 100);
-    assert_eq!(buffer.snapshot(), (1, 0, "base"));
-}
-
-#[test]
-fn local_edit_advances_revision_and_text() {
-    let mut buffer = Buffer::open(1, String::new(), 100);
-    buffer.edit("v1".into()).unwrap();
-    buffer.edit("v2".into()).unwrap();
-    assert_eq!(buffer.snapshot(), (1, 2, "v2"));
-}
-
-#[test]
-fn local_edit_respects_the_limit() {
-    let mut buffer = Buffer::open(1, String::new(), 3);
-    assert_eq!(buffer.edit("abcd".into()), Err(Conflict::TooLarge));
-    assert_eq!(buffer.snapshot(), (1, 0, ""), "rejected edit leaves no trace");
-}
-
-#[test]
-fn apply_without_approval_is_denied() {
-    let mut buffer = Buffer::open(1, "base".into(), 100);
-    assert_eq!(buffer.apply(patch(1, 0, "agent"), None), Err(Rejection::Denied));
-    assert_eq!(buffer.snapshot(), (1, 0, "base"));
-}
-
-#[test]
-fn apply_with_mismatched_approval_is_denied() {
-    let mut buffer = Buffer::open(1, "base".into(), 100);
-    // The grant was for different text: same coordinates, wrong payload.
-    let grant = Approval::reviewed(1, 0, "reviewed".into());
+fn readme_has_the_expected_h1() {
+    let headings = readme_headings();
     assert_eq!(
-        buffer.apply(patch(1, 0, "surprise"), Some(grant)),
-        Err(Rejection::Denied)
+        headings.first().map(String::as_str),
+        Some("# atto-studio.rs")
     );
-    assert_eq!(buffer.snapshot(), (1, 0, "base"));
 }
 
 #[test]
-fn apply_with_stale_approval_conflicts() {
-    let mut buffer = Buffer::open(1, "base".into(), 100);
-    let grant = Approval::reviewed(1, 0, "agent".into());
-    buffer.edit("human".into()).unwrap(); // bumps revision to 1
+fn readme_sections_exist_in_order() {
+    let required = [
+        "## Implementation status",
+        "## Build and test",
+        "## Verification record",
+        "## Known limitations and non-claims",
+        "## Scope and ownership",
+        "## Planned capabilities",
+        "## Security and correctness requirements",
+        "## Initial acceptance criteria",
+        "## Dependencies and integration",
+        "## Roadmap",
+        "## Contributing and licensing",
+    ];
+    let all_headings = readme_headings();
+    let headings: Vec<&str> = all_headings
+        .iter()
+        .map(String::as_str)
+        .filter(|h| h.starts_with("## "))
+        .collect();
+    let mut cursor = 0usize;
+    for section in &required {
+        let found = headings[cursor..]
+            .iter()
+            .position(|h| h == section)
+            .unwrap_or_else(|| panic!("missing section {section:?}"));
+        cursor += found + 1;
+    }
+    let unexpected: Vec<&&str> = headings
+        .iter()
+        .filter(|h| !required.contains(&**h))
+        .collect();
+    assert!(unexpected.is_empty(), "unexpected sections: {unexpected:?}");
+}
+
+#[test]
+fn studio_error_codes_are_stable() {
+    let expected = [
+        (
+            "stale_patch",
+            StudioError::StalePatch {
+                expected: 1,
+                actual: 2,
+            },
+        ),
+        ("dirty_buffer_conflict", StudioError::DirtyBufferConflict),
+        ("invalid_range", StudioError::InvalidRange),
+        ("too_large", StudioError::TooLarge),
+        ("not_found", StudioError::NotFound),
+        ("unsaved_changes", StudioError::UnsavedChanges),
+        ("terminal_exited", StudioError::TerminalExited),
+        ("invalid_terminal_size", StudioError::InvalidTerminalSize),
+        ("external_change", StudioError::ExternalChange),
+        ("tab_limit", StudioError::TabLimit),
+        ("snapshot_corrupt", StudioError::SnapshotCorrupt),
+        ("io", StudioError::Io),
+        ("format_failed", StudioError::FormatFailed),
+    ];
+    for (code, error) in &expected {
+        assert_eq!(error.code(), *code);
+    }
+    assert_eq!(expected.len(), 13, "the error surface has 13 variants");
+}
+
+#[test]
+fn limit_constants_are_pinned() {
+    assert_eq!(MAX_BUFFER_BYTES, 8 * 1024 * 1024);
+    assert_eq!(MAX_UNDO, 256);
+    assert_eq!(MAX_TABS, 256);
+    assert_eq!(MAX_TERMINAL_OUTPUT, 65_536);
+    assert_eq!(MAX_SNAPSHOT_BYTES, 8 * 1024 * 1024);
+}
+
+#[test]
+fn tab_and_pane_ids_validate_the_same_way() {
+    for valid in ["tab-1", "a.b_c", "pane:0", "X9"] {
+        assert_eq!(TabId::new(valid).unwrap().as_str(), valid);
+        assert_eq!(PaneId::new(valid).unwrap().as_str(), valid);
+    }
+    for invalid in ["", "has space", "has/slash", &"x".repeat(65)] {
+        assert_eq!(TabId::new(invalid), Err(StudioError::NotFound));
+        assert_eq!(PaneId::new(invalid), Err(StudioError::NotFound));
+    }
     assert_eq!(
-        buffer.apply(patch(1, 0, "agent"), Some(grant)),
-        Err(Rejection::Conflict(Conflict::Stale))
+        TabId::new("x".repeat(64)).map(|id| id.as_str().len()),
+        Ok(64)
     );
-    assert_eq!(buffer.snapshot(), (1, 1, "human"));
 }
 
 #[test]
-fn apply_with_wrong_document_conflicts() {
-    let mut buffer = Buffer::open(1, "base".into(), 100);
-    // The grant and the patch agree with each other (document 2); the
-    // buffer's own id (1) disagrees, so commit reports WrongDocument.
-    let grant = Approval::reviewed(2, 0, "agent".into());
-    assert_eq!(
-        buffer.apply(patch(2, 0, "agent"), Some(grant)),
-        Err(Rejection::Conflict(Conflict::WrongDocument))
-    );
-    assert_eq!(buffer.snapshot(), (1, 0, "base"));
-}
-
-#[test]
-fn approved_current_patch_is_committed() {
-    let mut buffer = Buffer::open(1, "base".into(), 100);
-    let grant = Approval::reviewed(1, 0, "agent".into());
-    buffer.apply(patch(1, 0, "agent"), Some(grant)).unwrap();
-    assert_eq!(buffer.snapshot(), (1, 1, "agent"));
-}
-
-#[test]
-fn tabs_are_distinguishable_by_kind_and_id() {
-    use atto_studio::Tab;
-    assert_ne!(Tab::File(7), Tab::Chat(7));
-    assert_ne!(Tab::Chat(7), Tab::Terminal(7));
-    assert_eq!(Tab::File(7), Tab::File(7));
+fn atto_file_detection_is_extension_based_and_case_insensitive() {
+    assert!(is_atto_file(Path::new("demo.atto")));
+    assert!(is_atto_file(Path::new("deep/path/DEMO.ATTO")));
+    assert!(!is_atto_file(Path::new("demo.rs")));
+    assert!(!is_atto_file(Path::new("README")));
+    assert!(!is_atto_file(Path::new(".atto")));
 }

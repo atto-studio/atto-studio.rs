@@ -5,69 +5,90 @@ authority on scope; this file explains how the code is arranged and why.
 
 ## Shape of the crate
 
-The crate is deliberately small and dependency-light:
+The crate is a headless workspace core: the editor/agent/terminal model with
+no GUI toolkit. `src/lib.rs` holds the workspace core; sibling modules hold
+the atto-lang integration seams:
 
-- `atto-studio-protocol.rs` supplies `Patch` and the `Conflict` taxonomy
-  (`WrongDocument`, `Stale`, `TooLarge`, `Exhausted`).
-- `atto-studio-sandbox.rs` supplies `Approval`: a value-level grant binding
-  one document id, one revision and one exact text payload. `Approval::consume`
-  takes the grant by value, so one approval permits exactly one edit.
-- Everything else is local: `Tab`, `Buffer`, `Rejection`.
+- `src/lib.rs` — `Workspace`, `TextBuffer`, `TabId`, `PaneId`, `MockPty`,
+  `AgentSession`, snapshots, and the stable `StudioError` taxonomy.
+- `src/atto_tools.rs` — versioned argv adapters for upstream atto-lang
+  tools (`attoc`, `atto-index.rs`, `atto-profiler.rs`, `atto-debugger.rs`,
+  `atto-coverage.rs`). Nothing is vendored or duplicated here.
+- `src/diagnostics.rs` — fast, bounded pre-compiler checks (unbalanced
+  delimiters, unterminated strings/comments, missing return types, tab
+  indentation). Not a type checker.
+- `src/format.rs` — formatting and syntax highlighting. The *canonical*
+  formatter is the pinned `oreslang-format` git dependency behind the
+  default `canonical-format` feature; the in-crate lexical formatter is the
+  dependency-free fallback (`--no-default-features`).
+- `src/integrations.rs` — fail-closed, versioned JSON report parsers for the
+  upstream tools.
+- `src/runner.rs` — check/emit/execute via `attoc`, argv-only subprocesses
+  with bounded output and timeouts; exit-code mapping follows the
+  `atto check` verdict contract (0 accepted, 1 rejected, anything else no
+  verdict).
+- `src/main.rs` — the headless CLI entry point (check, format, highlight,
+  run). Same bounded subprocess rules as the library.
 
-There is no windowing, PTY or disk code yet. That is intentional: the
-versioned-buffer contract must be right before any host shell is built on it.
+Dependencies are serde/serde_json, sha2, and the optional pinned
+`oreslang-format`. There is no windowing toolkit, no Electron, and no
+mandatory webview.
 
 ## Core types
 
-### `Tab`
+### `TextBuffer`
 
-`Tab::{File, Chat, Terminal}` are three equal tab kinds distinguished by both
-variant and id. The type exists so the future host can route events without
-comparing raw ids across kinds.
+A versioned, undoable text buffer with an on-disk baseline. `TextBuffer::new`
+/ `load` bound input to `MAX_BUFFER_BYTES` and record a SHA-256 of the saved
+bytes. `apply(expected_revision, edits)` is optimistic concurrency: a wrong
+revision yields `StudioError::StalePatch`. `apply_agent_patch` additionally
+requires an `ApprovalToken` (minted by `user_approved()`) before overwriting
+a dirty buffer, so agent writes are always explicit user grants. `undo`/`redo`
+are bounded by `MAX_UNDO`; `check_external_change` detects the file moving
+underneath the buffer; `save` rewrites the baseline and revision.
 
-### `Buffer`
+### `TabId` and `PaneId`
 
-A `Buffer` owns `(id, revision, text, limit)`:
+Opaque, validated identifiers. `TabId::new` / `PaneId::new` accept at most 64
+characters of ASCII alphanumerics plus `.` `_` `:` `-`, and reject anything
+else with `StudioError::NotFound`. Both serialize as their string form. Tab
+and pane kinds (`TabKind::File`, `TabKind::Terminal`, agent tabs) are
+distinguished by variant, not by comparing raw ids across kinds.
 
-- `open` allocates the buffer; ids are the host's responsibility and must be
-  unique for the document's lifetime (never reused).
-- `snapshot` exposes `(id, revision, &str)` — the read-only view every
-  consumer (harness, review UI, tests) works against.
-- `edit` is the local path: the buffer builds its own patch at its current
-  revision and commits it. Local edits are never denied; they can only
-  conflict on `limit`.
-- `apply` is the external path: a patch plus an optional `Approval`.
-  Denial order is: missing approval → `Rejection::Denied`; approval whose
-  coordinates or text do not match the patch → `Rejection::Denied`; then the
-  protocol check (`next_revision`) → `Rejection::Conflict(Conflict)`.
+### `Workspace`
 
-### Invariants the tests pin
+The single aggregate. It owns tabs, panes, terminals, and agent sessions:
+`open_file` (deduplicating by path), `open_terminal`, `open_agent` with an
+`AgentSessionPolicy`, `split` (`Orientation`), `move_tab`, and `close_tab`
+with an explicit `CloseDecision` for dirty buffers. Tab count is bounded by
+`MAX_TABS`. `snapshot` / `save_snapshot` / `restore` produce and read
+restart state bounded by `MAX_SNAPSHOT_BYTES`; a corrupt snapshot is
+`StudioError::SnapshotCorrupt`.
 
-1. A rejected patch leaves no trace: text and revision are unchanged.
-2. A stale review conflicts rather than silently overwriting an intervening
-   local edit (`tests/contract.rs` and the inline test in `src/lib.rs`).
-3. `Rejection::Denied` and `Rejection::Conflict` are never conflated: denial
-   is about authorization, conflict is about state.
-4. Limits are measured in bytes (`Patch::next_revision`), matching the
-   protocol crate.
+### `MockPty` and agent sessions
 
-## Why no framework
+`MockPty` models a pseudo-terminal (`spawn`, `write`, `resize`, `push_output`,
+`exit`, `close`) with bounded retained output (`MAX_TERMINAL_OUTPUT`) and
+state transitions the UI can rely on. `AgentSession` pairs a session id with
+its policy so the workspace can detach and reattach agent conversations.
 
-The README commits to "No Electron or mandatory webview": one Cargo workspace
-owns all UI, editor, terminal and tool views. The prototype honours that by
-having no UI dependency at all — the buffer contract is testable with
-`cargo test` alone. When a host shell arrives it should be a Rust GUI
-toolkit (or a thin native shell), not a bundled web runtime, so the same
-crate remains the single source of desktop behaviour.
+## Error taxonomy
 
-## Relationship to the other crates
+Every fallible core operation returns `StudioError`, and `StudioError::code`
+exposes a stable snake_case code (`stale_patch`, `dirty_buffer_conflict`,
+`invalid_range`, `too_large`, `not_found`, `unsaved_changes`,
+`terminal_exited`, `invalid_terminal_size`, `external_change`, `tab_limit`,
+`snapshot_corrupt`, `io`, `format_failed`). Downstream hosts should match on
+`code()` rather than on the Rust enum shape.
 
-```
-protocol ──► sandbox ◄── studio (this crate)
-    ▲                        ▲
-    └──────── harness ───────┘
-```
+## Test layout
 
-`studio` is the only crate that combines protocol and sandbox. The
-integration crate (`atto-studio-integration.rs`) exercises the full graph;
-this crate's own tests stop at its two direct dependencies.
+- `tests/contract.rs` — pins the stable surface: README section contract,
+  error codes, limit constants, and id validation rules.
+- `tests/studio.rs` — behavioral coverage: buffer round-trips, stale and
+  agent patches, close decisions, external changes, tabs/panes, PTY, agent
+  sessions, restart, snapshots, undo/redo, and the on-disk fixtures.
+- `tests/e2e.rs` — a full editor-session round trip.
+
+CI (`.github/workflows/`) runs `cargo test --all-targets`, fmt and clippy on
+every push and pull request.
