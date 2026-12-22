@@ -8,3 +8,84 @@ permissions:
 jobs:
   rust:
     uses: atto-studio/.github/.github/workflows/rust-ci.yml@main
+
+  native-linux-xvfb:
+    name: native window under Xvfb (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: Install Xvfb and screenshot tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb imagemagick libx11-6
+
+      - name: Build native binary
+        run: cargo build --features native --bin atto-studio-native
+
+      - name: Run native tests under Xvfb (live window smoke)
+        run: xvfb-run -a -s "-screen 0 1024x768x24" env ATTO_STUDIO_NATIVE_SMOKE=1 cargo test --features native --test native
+
+      - name: Scripted native run under Xvfb
+        run: |
+          xvfb-run -a -s "-screen 0 1024x768x24" ./target/debug/atto-studio-native --script "a,Escape" fixtures/atto-demo/simple.atto > scripted-frame.txt
+          grep -q 'afnc main' scripted-frame.txt
+
+      - name: Capture screenshot under Xvfb
+        run: |
+          Xvfb :99 -screen 0 1024x768x24 &
+          xvfb_pid=$!
+          sleep 1
+          DISPLAY=:99 ./target/debug/atto-studio-native fixtures/atto-demo/simple.atto &
+          app_pid=$!
+          sleep 3
+          DISPLAY=:99 import -window root native-screenshot.png
+          kill $app_pid || true
+          kill $xvfb_pid || true
+          test -s native-screenshot.png
+          identify native-screenshot.png
+
+      - name: Upload native evidence
+        uses: actions/upload-artifact@043fb46d1aea9860ce815d280d8d7a50c5274311 # v4
+        with:
+          name: native-linux-xvfb-evidence
+          path: |
+            native-screenshot.png
+            scripted-frame.txt
+          if-no-files-found: error
+
+  native-windows:
+    name: native feature build and tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: Lint native feature
+        run: cargo clippy --all-targets --features native -- -D warnings
+
+      - name: Build native binary
+        run: cargo build --features native --bin atto-studio-native
+
+      - name: Run native tests (headless; live smoke skips without a display)
+        run: cargo test --features native --test native
