@@ -395,6 +395,149 @@ pub fn handle_native_key(gui: &mut Gui, key: Key) -> Result<bool, StudioError> {
     Ok(gui.quit_requested())
 }
 
+/// Apply one batch of keys to the shell, returning whether the
+/// shell requested quit. This is the per-frame input step shared
+/// by the live window loop and the scripted e2e loop.
+pub fn step_frame(gui: &mut Gui, keys: &[Key]) -> Result<bool, StudioError> {
+    for &key in keys {
+        handle_native_key(gui, key)?;
+        if gui.quit_requested() {
+            return Ok(true);
+        }
+    }
+    Ok(gui.quit_requested())
+}
+
+/// Parse a comma-separated key script such as `"a,F2,Escape"`.
+/// Letters and digits map to their `Key` variants; `Escape`, `F1`,
+/// `F2`, `F3`, `Enter` and `Space` are matched case-insensitively.
+/// Unknown names are an error, never silently dropped.
+pub fn parse_script(input: &str) -> Result<Vec<Key>, String> {
+    let mut keys = Vec::new();
+    for part in input.split(',') {
+        let name = part.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let key = match name {
+            "Escape" | "escape" => Key::Escape,
+            "F1" | "f1" => Key::F1,
+            "F2" | "f2" => Key::F2,
+            "F3" | "f3" => Key::F3,
+            "Enter" | "enter" => Key::Enter,
+            "Space" | "space" => Key::Space,
+            _ if name.len() == 1 => match name.chars().next() {
+                Some('a') => Key::A,
+                Some('b') => Key::B,
+                Some('c') => Key::C,
+                Some('d') => Key::D,
+                Some('e') => Key::E,
+                Some('f') => Key::F,
+                Some('g') => Key::G,
+                Some('h') => Key::H,
+                Some('i') => Key::I,
+                Some('j') => Key::J,
+                Some('k') => Key::K,
+                Some('l') => Key::L,
+                Some('m') => Key::M,
+                Some('n') => Key::N,
+                Some('o') => Key::O,
+                Some('p') => Key::P,
+                Some('q') => Key::Q,
+                Some('r') => Key::R,
+                Some('s') => Key::S,
+                Some('t') => Key::T,
+                Some('u') => Key::U,
+                Some('v') => Key::V,
+                Some('w') => Key::W,
+                Some('x') => Key::X,
+                Some('y') => Key::Y,
+                Some('z') => Key::Z,
+                Some('0') => Key::Key0,
+                Some('1') => Key::Key1,
+                Some('2') => Key::Key2,
+                Some('3') => Key::Key3,
+                Some('4') => Key::Key4,
+                Some('5') => Key::Key5,
+                Some('6') => Key::Key6,
+                Some('7') => Key::Key7,
+                Some('8') => Key::Key8,
+                Some('9') => Key::Key9,
+                _ => return Err(format!("unknown key in script: {name:?}")),
+            },
+            _ => return Err(format!("unknown key in script: {name:?}")),
+        };
+        keys.push(key);
+    }
+    Ok(keys)
+}
+
+/// Outcome of a scripted native run: how many frames were
+/// presented and the final rendered frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeRunReport {
+    /// Number of frames presented to the window.
+    pub frames_rendered: usize,
+    /// Whether the script ended with a quit request.
+    pub quit_requested: bool,
+    /// The last frame rendered before exiting.
+    pub final_frame: Frame,
+}
+
+/// Open a window over `files` and drive it with `script`: one key
+/// is applied after each presented frame, then one final frame is
+/// rendered and the report returned. This is the interactive e2e
+/// path: keys go through the real window loop, not a headless
+/// shortcut. Exits early when the script requests quit.
+pub fn run_native_scripted(files: &[PathBuf], script: &[Key]) -> io::Result<NativeRunReport> {
+    let mut gui = Gui::new();
+    for file in files {
+        gui.handle(GuiEvent::OpenFile(file.clone()))
+            .map_err(|err| io::Error::other(err.to_string()))?;
+    }
+    let mut window = Window::new(
+        "Atto Studio",
+        800,
+        600,
+        WindowOptions {
+            resize: true,
+            title: true,
+            ..WindowOptions::default()
+        },
+    )
+    .map_err(|err| io::Error::other(err.to_string()))?;
+    window.set_target_fps(30);
+    let mut frames_rendered = 0usize;
+    let mut scripted = script.iter().copied();
+    loop {
+        let frame = gui.render();
+        let buffer = render_frame_to_buffer(&frame, 800, 600);
+        window
+            .update_with_buffer(&buffer, 800, 600)
+            .map_err(|err| io::Error::other(err.to_string()))?;
+        frames_rendered += 1;
+        if gui.quit_requested() || !window.is_open() {
+            return Ok(NativeRunReport {
+                frames_rendered,
+                quit_requested: gui.quit_requested(),
+                final_frame: frame,
+            });
+        }
+        match scripted.next() {
+            Some(key) => {
+                step_frame(&mut gui, &[key]).map_err(|err| io::Error::other(err.to_string()))?;
+            }
+            None => {
+                return Ok(NativeRunReport {
+                    frames_rendered,
+                    quit_requested: gui.quit_requested(),
+                    final_frame: frame,
+                });
+            }
+        }
+    }
+}
+
 /// Run the native window loop over `files`. With `smoke_frames`
 /// set, render that many frames and exit (used by the smoke test);
 /// otherwise run until the window closes or `Escape` is pressed.
@@ -432,11 +575,7 @@ pub fn run_native(files: &[PathBuf], smoke_frames: Option<usize>) -> io::Result<
         if !window.is_open() || gui.quit_requested() {
             return Ok(());
         }
-        for key in window.get_keys_pressed(KeyRepeat::No) {
-            handle_native_key(&mut gui, key).map_err(|err| io::Error::other(err.to_string()))?;
-            if gui.quit_requested() {
-                return Ok(());
-            }
-        }
+        let keys = window.get_keys_pressed(KeyRepeat::No);
+        step_frame(&mut gui, &keys).map_err(|err| io::Error::other(err.to_string()))?;
     }
 }

@@ -446,6 +446,83 @@ fn vendored_resolution_reports_vendored_source() {
     assert!(outcome.succeeded(), "stderr: {}", outcome.stderr);
 }
 
+#[cfg(feature = "vendored-tools")]
+#[test]
+fn vendored_upstream_tools_extract_and_respond() {
+    // Each upstream tool is probed through its extracted vendored
+    // copy; a missing embedding skips that tool, not the test.
+    let mut probed = 0;
+    if let Some(index) = atto_studio::tools::extract_vendored("atto-index") {
+        let outcome = run_command(&index, &["help"], 30_000).unwrap();
+        assert_eq!(outcome.exit_code, Some(0), "stderr: {}", outcome.stderr);
+        probed += 1;
+    }
+    if let Some(debugger) = atto_studio::tools::extract_vendored("atto-debugger") {
+        let outcome = run_command(&debugger, &["--help"], 30_000).unwrap();
+        assert_eq!(outcome.exit_code, Some(0), "stderr: {}", outcome.stderr);
+        probed += 1;
+    }
+    if let Some(profiler) = atto_studio::tools::extract_vendored("atto-profiler") {
+        let outcome = run_command(&profiler, &["--help"], 30_000).unwrap();
+        assert_eq!(outcome.exit_code, Some(0), "stderr: {}", outcome.stderr);
+        probed += 1;
+    }
+    if let Some(coverage) = atto_studio::tools::extract_vendored("atto-coverage") {
+        // The vendored coverage binary is `atto-coverage-pr`; with
+        // no arguments it reports usage and exits 1.
+        let outcome = run_command(&coverage, &[], 30_000).unwrap();
+        assert_eq!(outcome.exit_code, Some(1), "stdout: {}", outcome.stdout);
+        probed += 1;
+    }
+    if probed == 0 {
+        eprintln!("SKIP: no upstream tools embedded at build time (set ATTO_INDEX/ATTO_DEBUGGER/ATTO_PROFILER/ATTO_COVERAGE when building with --features vendored-tools)");
+    }
+}
+
+#[cfg(feature = "vendored-tools")]
+#[test]
+fn vendored_upstream_tools_resolve_vendored_source() {
+    if [
+        "ATTO_INDEX",
+        "ATTO_DEBUGGER",
+        "ATTO_PROFILER",
+        "ATTO_COVERAGE",
+        "ATTO_STUDIO_TOOLS_DIR",
+    ]
+    .iter()
+    .any(|var| std::env::var_os(var).is_some())
+    {
+        eprintln!("SKIP: runtime env vars set; vendored resolution would be shadowed");
+        return;
+    }
+    for (name, kind) in [
+        ("atto-index", atto_studio::atto_tools::ToolKind::AttoIndex),
+        (
+            "atto-debugger",
+            atto_studio::atto_tools::ToolKind::AttoDebugger,
+        ),
+        (
+            "atto-profiler",
+            atto_studio::atto_tools::ToolKind::AttoProfiler,
+        ),
+        (
+            "atto-coverage",
+            atto_studio::atto_tools::ToolKind::AttoCoverage,
+        ),
+    ] {
+        if atto_studio::tools::extract_vendored(name).is_none() {
+            eprintln!("SKIP: {name} not embedded at build time");
+            return;
+        }
+        let tool = atto_studio::tools::resolve_tool(kind).unwrap();
+        assert_eq!(
+            tool.source,
+            atto_studio::tools::ToolSource::Vendored,
+            "{name} should resolve from the vendored copy"
+        );
+    }
+}
+
 #[test]
 fn resolved_tools_report_env_sources() {
     if skip("ATTOC") {

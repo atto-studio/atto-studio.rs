@@ -4,9 +4,9 @@
 
 use atto_studio::gui::{Gui, GuiEvent};
 use atto_studio::native::{
-    glyph, handle_native_key, key_to_event, render_frame_to_buffer, COLOR_BACKGROUND,
-    COLOR_BAR_BACKGROUND, COLOR_DIAGNOSTIC, COLOR_FOREGROUND, COLOR_IDENTIFIER, COLOR_KEYWORD,
-    COLOR_NUMBER, COLOR_STRING,
+    glyph, handle_native_key, key_to_event, parse_script, render_frame_to_buffer, step_frame,
+    COLOR_BACKGROUND, COLOR_BAR_BACKGROUND, COLOR_DIAGNOSTIC, COLOR_FOREGROUND, COLOR_IDENTIFIER,
+    COLOR_KEYWORD, COLOR_NUMBER, COLOR_STRING,
 };
 use minifb::Key;
 use std::path::PathBuf;
@@ -121,6 +121,98 @@ fn native_keys_drive_the_gui_shell() {
     assert!(gui.render().render_text().contains('a'));
     assert!(handle_native_key(&mut gui, Key::Escape).unwrap());
     assert!(gui.quit_requested());
+}
+
+#[test]
+fn parse_script_maps_names_and_rejects_unknown() {
+    assert_eq!(
+        parse_script("a,1,F2,Escape").unwrap(),
+        vec![Key::A, Key::Key1, Key::F2, Key::Escape]
+    );
+    assert_eq!(
+        parse_script(" enter , space ").unwrap(),
+        vec![Key::Enter, Key::Space]
+    );
+    assert!(parse_script("").unwrap().is_empty());
+    assert!(parse_script("Bogus").is_err());
+    assert!(parse_script("!").is_err());
+}
+
+#[test]
+fn step_frame_drives_state_and_pixels() {
+    let mut gui = Gui::new();
+    gui.handle(GuiEvent::OpenFile(fixture("simple.atto")))
+        .unwrap();
+    let before = render_frame_to_buffer(&gui.render(), 120, 64);
+    // Typing changes both the shell state and the presented pixels.
+    assert!(!step_frame(&mut gui, &[Key::A]).unwrap());
+    assert!(gui.render().render_text().contains('a'));
+    let after = render_frame_to_buffer(&gui.render(), 120, 64);
+    assert_ne!(before, after, "inserted key must change the frame");
+    // F2 (check) on a broken source surfaces a diagnostic gutter.
+    let broken = std::env::temp_dir().join(format!(
+        "atto-studio-native-step-{}.atto",
+        std::process::id()
+    ));
+    std::fs::write(&broken, "fnc main(): int {\n  return 42;\n").unwrap();
+    gui.handle(GuiEvent::OpenFile(broken.clone())).unwrap();
+    assert!(!step_frame(&mut gui, &[Key::F2]).unwrap());
+    assert!(gui.render().lines.iter().any(|line| line.starts_with('!')));
+    let _ = std::fs::remove_file(broken);
+    // Escape requests quit.
+    assert!(step_frame(&mut gui, &[Key::Escape]).unwrap());
+    assert!(gui.quit_requested());
+}
+
+#[test]
+fn native_scripted_window() {
+    if std::env::var_os("ATTO_STUDIO_NATIVE_SMOKE").is_none() {
+        eprintln!("SKIP: set ATTO_STUDIO_NATIVE_SMOKE=1 to run the scripted native window e2e");
+        return;
+    }
+    // Typing 'a' then quitting: the final frame printed by the
+    // binary must show the inserted character, proving keys drove
+    // the real window loop.
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_atto-studio-native"))
+        .args([
+            "--script",
+            "a,Escape",
+            fixture("simple.atto").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains('a'),
+        "inserted key missing from final frame:\n{stdout}"
+    );
+    // F2 (check) on a broken source must surface a diagnostic
+    // gutter in the final frame.
+    let broken = std::env::temp_dir().join(format!(
+        "atto-studio-native-scripted-{}.atto",
+        std::process::id()
+    ));
+    std::fs::write(&broken, "fnc main(): int {\n  return 42;\n").unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_atto-studio-native"))
+        .args(["--script", "F2,Escape", broken.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&broken);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.lines().any(|line| line.starts_with('!')),
+        "diagnostic gutter missing from final frame:\n{stdout}"
+    );
 }
 
 #[test]

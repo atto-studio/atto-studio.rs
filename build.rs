@@ -1,8 +1,12 @@
 //! Build-time vendoring for the `vendored-tools` feature.
 //!
-//! When the feature is enabled, each of `ATTOC`, `ORESFMT` and `NODE`
+//! When the feature is enabled, each of `ATTOC`, `ORESFMT`, `NODE`,
+//! `ATTO_INDEX`, `ATTO_DEBUGGER`, `ATTO_PROFILER` and `ATTO_COVERAGE`
 //! that names an existing file is copied into `OUT_DIR` so the crate
-//! can embed it with `include_bytes!` and extract it at runtime. When
+//! can embed it with `include_bytes!` and extract it at runtime. The
+//! coverage entry embeds the `atto-coverage-pr` binary (named by
+//! `ATTO_COVERAGE`) under the canonical `atto-coverage` name used by
+//! `ToolKind::AttoCoverage`. When
 //! a variable is unset or names a missing file, an empty placeholder
 //! is written instead: the build still succeeds and the runtime falls
 //! back to env/PATH resolution. No network access is performed; there
@@ -41,4 +45,8 @@ fn main() {
     vendor("attoc", "ATTOC", &out_dir);
     vendor("oresfmt", "ORESFMT", &out_dir);
     vendor("node", "NODE", &out_dir);
+    vendor("atto-index", "ATTO_INDEX", &out_dir);
+    vendor("atto-debugger", "ATTO_DEBUGGER", &out_dir);
+    vendor("atto-profiler", "ATTO_PROFILER", &out_dir);
+    vendor("atto-coverage", "ATTO_COVERAGE", &out_dir);
 }

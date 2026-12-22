@@ -1,14 +1,16 @@
 //! Tool resolution: env paths, a bundled tools directory, vendored
 //! binaries embedded at build time, and `PATH` — in that order.
 //!
-//! `attoc`, `node` and `oresfmt` are external programs. This module
-//! only locates them; it never shells out. With the `vendored-tools`
-//! feature, `build.rs` copies the binaries named by `ATTOC`, `ORESFMT`
-//! and `NODE` into the build output and embeds them with
-//! `include_bytes!`; [`extract_vendored`] materializes one into a
-//! bounded temp file at runtime. Without the feature (or without a
-//! source binary at build time) resolution falls back to env and
-//! `PATH`, exactly as before.
+//! `attoc`, `node`, `oresfmt` and the upstream `atto-index`,
+//! `atto-debugger`, `atto-profiler` and `atto-coverage-pr` tools are
+//! external programs. This module only locates them; it never shells
+//! out. With the `vendored-tools` feature, `build.rs` copies the
+//! binaries named by `ATTOC`, `ORESFMT`, `NODE`, `ATTO_INDEX`,
+//! `ATTO_DEBUGGER`, `ATTO_PROFILER` and `ATTO_COVERAGE` into the
+//! build output and embeds them with `include_bytes!`;
+//! [`extract_vendored`] materializes one into a bounded temp file at
+//! runtime. Without the feature (or without a source binary at build
+//! time) resolution falls back to env and `PATH`, exactly as before.
 
 use crate::acol;
 use crate::atto_tools::ToolKind;
@@ -477,6 +479,10 @@ fn vendored_bytes(name: &str) -> Option<&'static [u8]> {
         "attoc" => include_bytes!(concat!(env!("OUT_DIR"), "/attoc")),
         "oresfmt" => include_bytes!(concat!(env!("OUT_DIR"), "/oresfmt")),
         "node" => include_bytes!(concat!(env!("OUT_DIR"), "/node")),
+        "atto-index" => include_bytes!(concat!(env!("OUT_DIR"), "/atto-index")),
+        "atto-debugger" => include_bytes!(concat!(env!("OUT_DIR"), "/atto-debugger")),
+        "atto-profiler" => include_bytes!(concat!(env!("OUT_DIR"), "/atto-profiler")),
+        "atto-coverage" => include_bytes!(concat!(env!("OUT_DIR"), "/atto-coverage")),
         _ => return None,
     };
     if bytes.is_empty() || bytes.len() > MAX_VENDORED_BYTES {
