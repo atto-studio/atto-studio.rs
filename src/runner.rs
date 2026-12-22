@@ -32,6 +32,8 @@ pub enum RunnerError {
     TooManyArgs,
     /// Argument contains a NUL byte or is too long.
     InvalidArgument,
+    /// Stdin input exceeds the size bound.
+    InputTooLarge,
     /// Program could not be spawned.
     SpawnFailed,
     /// The run exceeded its timeout and was killed.
@@ -48,6 +50,7 @@ impl fmt::Display for RunnerError {
             Self::EmptyProgram => "empty program path",
             Self::TooManyArgs => "too many arguments",
             Self::InvalidArgument => "invalid argument",
+            Self::InputTooLarge => "stdin input exceeds size limit",
             Self::SpawnFailed => "program could not be spawned",
             Self::TimedOut => "run timed out",
             Self::Io => "filesystem error",
@@ -148,6 +151,88 @@ pub fn run_command(
             Err(_) => {
                 // Transient wait error (e.g. EINTR): keep polling
                 // until the deadline instead of failing the run.
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(RunnerError::TimedOut);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}
+
+/// Maximum stdin bytes accepted by [`run_command_stdin`] (1 MiB).
+pub const MAX_STDIN: usize = 1024 * 1024;
+
+/// Run an argv-only command with bounded stdin and bounded output.
+/// The input is written before polling; callers must keep it within
+/// [`MAX_STDIN`] (upstream tools that read stdin fully before
+/// printing, such as `atto-debugger summarize-v1`, are the target).
+pub fn run_command_stdin(
+    program: &Path,
+    args: &[&str],
+    stdin_data: &[u8],
+    timeout_ms: u64,
+) -> Result<RunOutcome, RunnerError> {
+    if program.as_os_str().is_empty() {
+        return Err(RunnerError::EmptyProgram);
+    }
+    if args.len() > MAX_ARGS {
+        return Err(RunnerError::TooManyArgs);
+    }
+    for arg in args {
+        if arg.len() > MAX_ARG_BYTES || arg.contains('\0') {
+            return Err(RunnerError::InvalidArgument);
+        }
+    }
+    if stdin_data.len() > MAX_STDIN {
+        return Err(RunnerError::InputTooLarge);
+    }
+    let mut command = Command::new(program);
+    command
+        .args(args.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = spawn_with_retry(&mut command)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use std::io::Write;
+        let _ = stdin.write_all(stdin_data);
+        let _ = stdin.flush();
+    }
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms.max(1));
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut stdout = String::new();
+                let mut stderr = String::new();
+                if let Some(pipe) = child.stdout.take() {
+                    let mut buffer = Vec::new();
+                    let _ = pipe.take(MAX_OUTPUT as u64).read_to_end(&mut buffer);
+                    stdout = String::from_utf8_lossy(&buffer).into_owned();
+                }
+                if let Some(pipe) = child.stderr.take() {
+                    let mut buffer = Vec::new();
+                    let _ = pipe.take(MAX_OUTPUT as u64).read_to_end(&mut buffer);
+                    stderr = String::from_utf8_lossy(&buffer).into_owned();
+                }
+                return Ok(RunOutcome {
+                    exit_code: status.code(),
+                    stdout,
+                    stderr,
+                    timed_out: false,
+                });
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(RunnerError::TimedOut);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => {
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();

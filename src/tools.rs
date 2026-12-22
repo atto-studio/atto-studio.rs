@@ -12,6 +12,7 @@
 
 use crate::acol;
 use crate::atto_tools::ToolKind;
+use crate::debugger::{self, DebuggerSummary};
 use crate::integrations::IndexReport;
 use crate::runner::{self, CheckVerdict, RunOutcome, RunnerError};
 use std::path::{Path, PathBuf};
@@ -270,6 +271,39 @@ pub fn index_functions_report_resolved(
 ) -> Result<IndexReport, RunnerError> {
     let tool = resolve_tool(ToolKind::AttoIndex).ok_or(RunnerError::SpawnFailed)?;
     index_functions_report(&tool.path, facts, db, out, timeout_ms)
+}
+
+/// Summarize one `atto-debug-event-v1` capture with a real
+/// `atto-debugger` binary: feed the capture on stdin to
+/// `summarize-v1` and parse its `key=value` summary line. Fails
+/// closed on a missing/oversized capture, a non-zero exit, or an
+/// unparsable summary.
+pub fn debugger_summarize_v1(
+    debugger: &Path,
+    capture: &Path,
+    timeout_ms: u64,
+) -> Result<DebuggerSummary, RunnerError> {
+    let metadata = std::fs::metadata(capture).map_err(|_| RunnerError::Io)?;
+    if metadata.len() > debugger::MAX_CAPTURE_BYTES as u64 {
+        return Err(RunnerError::InputTooLarge);
+    }
+    let data = std::fs::read(capture).map_err(|_| RunnerError::Io)?;
+    let outcome = runner::run_command_stdin(debugger, &["summarize-v1"], &data, timeout_ms)?;
+    if !outcome.succeeded() {
+        return Err(RunnerError::SpawnFailed);
+    }
+    debugger::parse_summary(&outcome.stdout).map_err(|_| RunnerError::Io)
+}
+
+/// [`debugger_summarize_v1`] with the resolved `atto-debugger`
+/// binary. Fails closed with [`RunnerError::SpawnFailed`] when none
+/// resolves.
+pub fn debugger_summarize_v1_resolved(
+    capture: &Path,
+    timeout_ms: u64,
+) -> Result<DebuggerSummary, RunnerError> {
+    let tool = resolve_tool(ToolKind::AttoDebugger).ok_or(RunnerError::SpawnFailed)?;
+    debugger_summarize_v1(&tool.path, capture, timeout_ms)
 }
 
 #[cfg(feature = "vendored-tools")]

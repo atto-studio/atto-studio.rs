@@ -196,6 +196,29 @@ fn real_atto_debugger_help() {
 }
 
 #[test]
+fn real_atto_debugger_summarize_v1_parses_capture() {
+    if skip("ATTO_DEBUGGER") {
+        return;
+    }
+    let debugger = env_path("ATTO_DEBUGGER").unwrap();
+    let capture = fixture("debug-capture.tsv");
+    // Studio-side parse of the same real capture format.
+    let report = atto_studio::debugger::parse_capture_file(&capture).unwrap();
+    assert_eq!(report.events.len(), 3);
+    assert_eq!(report.events[1].kind, "restart");
+    // Real binary: feed the capture on stdin, parse its summary.
+    let summary = atto_studio::tools::debugger_summarize_v1(&debugger, &capture, 30_000).unwrap();
+    assert_eq!(summary.events, 3);
+    assert_eq!(summary.streams, 2);
+    assert_eq!(summary.actor_incarnations, 3);
+    assert_eq!(summary.sequence_gap_intervals, 1);
+    assert_eq!(summary.declared_builds, 1);
+    assert_eq!(summary.declared_site_observations, 1);
+    assert_eq!(summary.provenance, "unverified");
+    assert_eq!(summary.completeness, "unknown");
+}
+
+#[test]
 fn real_atto_coverage_pr_usage() {
     if skip("ATTO_COVERAGE") {
         return;
