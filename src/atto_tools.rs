@@ -220,13 +220,13 @@ pub fn probe_with_timeout(kind: ToolKind, path: &Path, timeout_ms: u64) -> ToolP
 }
 
 fn run_probe(kind: ToolKind, path: &Path, timeout_ms: u64) -> ProbeStatus {
-    let mut child = match Command::new(path)
+    let mut command = Command::new(path);
+    command
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
+        .stderr(Stdio::null());
+    let mut child = match crate::runner::spawn_with_retry(&mut command) {
         Ok(child) => child,
         Err(_) => return ProbeStatus::Unavailable,
     };

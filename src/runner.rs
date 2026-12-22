@@ -113,7 +113,7 @@ pub fn run_command(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command.spawn().map_err(|_| RunnerError::SpawnFailed)?;
+    let mut child = spawn_with_retry(&mut command)?;
     let deadline = Instant::now() + Duration::from_millis(timeout_ms.max(1));
     loop {
         match child.try_wait() {
@@ -157,6 +157,25 @@ pub fn run_command(
             }
         }
     }
+}
+
+/// Spawn a command, retrying transient fork failures (e.g. `EAGAIN`
+/// under parallel load) a bounded number of times before giving up.
+pub(crate) fn spawn_with_retry(command: &mut Command) -> Result<std::process::Child, RunnerError> {
+    let mut last_error = None;
+    for attempt in 0..3 {
+        match command.spawn() {
+            Ok(child) => return Ok(child),
+            Err(err) => {
+                last_error = Some(err);
+                if attempt < 2 {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    }
+    let _ = last_error;
+    Err(RunnerError::SpawnFailed)
 }
 
 /// Check one `.atto` file with `attoc --check`.
