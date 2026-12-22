@@ -52,7 +52,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 | `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
 | `attoc --emit=js fixtures/atto-demo/main.atto` | FAILED (expected, documented): browser backend rejects namespace-scoped imports (`E_UNSUPPORTED`); `simple.atto` is the runnable fixture |
 | `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
-| GitHub Actions CI on `ubuntu-latest` | VERIFIED for revision `698008abd22c35502239d13cfcf1e827cab3d43c` (run 50700548060); NOT_EXECUTED yet for `4392d8d` — confirm after push |
+| GitHub Actions CI on `ubuntu-latest` | VERIFIED (run 50930159087 passed for implementation revision `4392d8d32a68ada8125beeae499e1961ce6567bf`; run 50931965925 passed for the preceding documentation commit) |
 | Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
 | Native GUI renderer/window | NOT_EXECUTED (headless core and CLI only) |
 
