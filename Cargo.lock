@@ -12,6 +12,7 @@ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 name = "atto-studio"
 version = "0.0.1"
 dependencies = [
+ "atto-studio-mcp",
  "crossterm",
  "minifb",
  "oreslang-format",
@@ -19,6 +20,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "atto-studio-mcp"
+version = "0.0.1"
+source = "git+https://github.com/atto-studio/atto-studio-mcp.rs?rev=4e2f0ee9ec783932e11451aeda698ad46a862598#4e2f0ee9ec783932e11451aeda698ad46a862598"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

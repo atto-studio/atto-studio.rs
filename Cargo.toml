@@ -30,6 +30,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 oreslang-format = { git = "https://github.com/atto-lang/atto-format.rs", rev = "f456a72ae9e6086a9b759a2303f5d709c300c30d", optional = true }
+atto-studio-mcp = { git = "https://github.com/atto-studio/atto-studio-mcp.rs", rev = "4e2f0ee9ec783932e11451aeda698ad46a862598" }
 ratatui = { version = "0.29", optional = true }
 crossterm = { version = "0.28", optional = true }
 minifb = { version = "0.27", optional = true }
