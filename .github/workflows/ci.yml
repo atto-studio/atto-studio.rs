@@ -64,6 +64,75 @@ jobs:
             scripted-frame.txt
           if-no-files-found: error
 
+  real-tools:
+    name: real upstream tools e2e (attoc --index, index/debugger/coverage/profiler)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: Build --index-capable attoc from the repair branch
+        run: |
+          git clone --depth 1 --branch repair/restore-main-20261218 https://github.com/atto-lang/atto-source.rs.git tools/atto-source
+          cargo build --release --manifest-path tools/atto-source/Cargo.toml --bin attoc
+          mkdir -p /tmp/atto-index-probe
+          tools/atto-source/target/release/attoc --check fixtures/atto-demo/simple.atto --index /tmp/atto-index-probe/facts.jsonl --index-unit src/simple.atto
+          test -s /tmp/atto-index-probe/facts.jsonl
+          grep -q '"schema":"atto-index-facts-v1"' /tmp/atto-index-probe/facts.jsonl
+          echo "ATTOC=$PWD/tools/atto-source/target/release/attoc" >> "$GITHUB_ENV"
+
+      - name: Build oresfmt from atto-format.rs
+        run: |
+          git clone --depth 1 https://github.com/atto-lang/atto-format.rs.git tools/atto-format
+          cargo build --manifest-path tools/atto-format/Cargo.toml --bin oresfmt
+          echo "ORESFMT=$PWD/tools/atto-format/target/debug/oresfmt" >> "$GITHUB_ENV"
+
+      - name: Build private upstream tools (requires ATTO_LANG_TOKEN secret)
+        env:
+          ATTO_LANG_TOKEN: ${{ secrets.ATTO_LANG_TOKEN }}
+        run: |
+          if [ -z "$ATTO_LANG_TOKEN" ]; then
+            echo "::notice::ATTO_LANG_TOKEN secret is not set: private upstream tools (atto-index, atto-debugger, atto-coverage, atto-profiler) will be skipped. Add a read-only PAT with access to atto-lang/* as the ATTO_LANG_TOKEN secret to run the full real_tools suite."
+            exit 0
+          fi
+          clone() {
+            git clone --depth 1 "https://x-access-token:${ATTO_LANG_TOKEN}@github.com/atto-lang/$1.git" "tools/$1"
+          }
+          clone atto-index
+          clone atto-debugger
+          clone atto-coverage
+          clone atto-profiler
+          cargo build --manifest-path tools/atto-index/Cargo.toml --bin atto-index
+          cargo build --manifest-path tools/atto-debugger/Cargo.toml --bin atto-debugger
+          cargo build --manifest-path tools/atto-coverage/Cargo.toml --bins
+          cargo build --manifest-path tools/atto-profiler/cli/Cargo.toml --bin atto-profiler
+          echo "ATTO_INDEX=$PWD/tools/atto-index/target/debug/atto-index" >> "$GITHUB_ENV"
+          echo "ATTO_DEBUGGER=$PWD/tools/atto-debugger/target/debug/atto-debugger" >> "$GITHUB_ENV"
+          echo "ATTO_COVERAGE=$PWD/tools/atto-coverage/target/debug/atto-coverage-pr" >> "$GITHUB_ENV"
+          echo "ATTO_COVERAGE_MAIN=$PWD/tools/atto-coverage/target/debug/atto-coverage" >> "$GITHUB_ENV"
+          echo "ATTO_PROFILER=$PWD/tools/atto-profiler/cli/target/debug/atto-profiler" >> "$GITHUB_ENV"
+
+      - name: Run real_tools e2e tests
+        run: |
+          export NODE="$(command -v node)"
+          echo "ATTOC=$ATTOC"
+          echo "ORESFMT=$ORESFMT"
+          echo "ATTO_INDEX=${ATTO_INDEX:-<unset, skipped>}"
+          echo "ATTO_DEBUGGER=${ATTO_DEBUGGER:-<unset, skipped>}"
+          echo "ATTO_COVERAGE=${ATTO_COVERAGE:-<unset, skipped>}"
+          echo "ATTO_PROFILER=${ATTO_PROFILER:-<unset, skipped>}"
+          cargo test --test real_tools -- --nocapture
+
   native-windows:
     name: native feature build and tests (Windows)
     runs-on: windows-latest
