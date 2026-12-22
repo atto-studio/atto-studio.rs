@@ -40,7 +40,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 - Date: 2026-12-21
 - Platform: macOS 26.6.2 arm64 (Apple Silicon)
 - Toolchain: rustc 1.98.0 (88d9e12ae 2026-08-18), cargo 1.98.0 (797e8a9bc 2026-08-05)
-- Implementation revision: `035b21c` (atto-coverage end-to-end wiring; this README status update is the following documentation-only commit)
+- Implementation revision: `d89d2cd` (atto-index `update` end-to-end wiring; this README status update is the following documentation-only commit)
 - Source audit: no `LICENSE` file added (licensing pending); `#![forbid(unsafe_code)]`; crate lints deny `clippy::all` and `missing_docs`; shell-interpolation greps clean; `src` has no `unwrap`/`expect` (test code uses `expect` only in tests).
 - Evidence labels: `VERIFIED` = command executed locally with the stated outcome; `FAILED` = executed and failed (none at final verification); `NOT_EXECUTED` = not run or not available.
 
@@ -59,7 +59,7 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 | `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
 | `attoc --emit=js fixtures/atto-demo/main.atto` | FAILED (expected, documented): browser backend rejects namespace-scoped imports (`E_UNSUPPORTED`); `simple.atto` is the runnable fixture |
 | `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
-| GitHub Actions CI on `ubuntu-latest` | VERIFIED (runs 51027699358 and 51027699760 passed for revision `dab0221`, including the coverage implementation commit `035b21c`) |
+| GitHub Actions CI on `ubuntu-latest` | VERIFIED (runs 51030587831 and 51030588744 passed for revision `5397de6`, including the atto-index `update` implementation commit `d89d2cd`) |
 | Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
 | Native GUI renderer/window | NOT_EXECUTED (window shell + text-frame renderer + ratatui TUI front end implemented and e2e-tested; no native windowing toolkit) |
 
