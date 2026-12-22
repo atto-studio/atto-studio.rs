@@ -10,7 +10,9 @@
 //! source binary at build time) resolution falls back to env and
 //! `PATH`, exactly as before.
 
+use crate::acol;
 use crate::atto_tools::ToolKind;
+use crate::integrations::IndexReport;
 use crate::runner::{self, CheckVerdict, RunOutcome, RunnerError};
 use std::path::{Path, PathBuf};
 
@@ -212,6 +214,62 @@ pub fn format_with_oresfmt(
         return Err(RunnerError::SpawnFailed);
     }
     Ok(outcome.stdout)
+}
+
+/// Index one `atto-index-facts-v1` JSONL file with a real `atto-index`
+/// binary and adapt its `functions` columnar export into an
+/// [`IndexReport`]. Runs `ingest` then `columnar export functions`,
+/// then parses the ACOL file with [`acol::parse_acol_file`]. Fails
+/// closed: any non-zero exit or unparsable export is an error.
+pub fn index_functions_report(
+    index: &Path,
+    facts: &Path,
+    db: &Path,
+    out: &Path,
+    timeout_ms: u64,
+) -> Result<IndexReport, RunnerError> {
+    let ingest = runner::run_command(
+        index,
+        &[
+            "ingest",
+            &facts.to_string_lossy(),
+            "--db",
+            &db.to_string_lossy(),
+        ],
+        timeout_ms,
+    )?;
+    if !ingest.succeeded() {
+        return Err(RunnerError::SpawnFailed);
+    }
+    let export = runner::run_command(
+        index,
+        &[
+            "columnar",
+            "export",
+            "functions",
+            &out.to_string_lossy(),
+            "--db",
+            &db.to_string_lossy(),
+        ],
+        timeout_ms,
+    )?;
+    if !export.succeeded() {
+        return Err(RunnerError::SpawnFailed);
+    }
+    let table = acol::parse_acol_file(out).map_err(|_| RunnerError::Io)?;
+    acol::functions_to_index_report(&table).map_err(|_| RunnerError::Io)
+}
+
+/// [`index_functions_report`] with the resolved `atto-index` binary.
+/// Fails closed with [`RunnerError::SpawnFailed`] when none resolves.
+pub fn index_functions_report_resolved(
+    facts: &Path,
+    db: &Path,
+    out: &Path,
+    timeout_ms: u64,
+) -> Result<IndexReport, RunnerError> {
+    let tool = resolve_tool(ToolKind::AttoIndex).ok_or(RunnerError::SpawnFailed)?;
+    index_functions_report(&tool.path, facts, db, out, timeout_ms)
 }
 
 #[cfg(feature = "vendored-tools")]

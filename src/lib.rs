@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod acol;
 pub mod atto_tools;
 pub mod diagnostics;
 pub mod format;

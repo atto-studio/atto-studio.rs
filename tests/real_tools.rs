@@ -140,6 +140,46 @@ fn real_atto_index_help_and_update() {
 }
 
 #[test]
+fn real_atto_index_ingest_export_parses_functions() {
+    if skip("ATTO_INDEX") {
+        return;
+    }
+    let index = env_path("ATTO_INDEX").unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "atto-studio-real-index-acol-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("index.db");
+    let out = dir.join("functions.acol");
+    // `fixtures/atto-demo/actors.jsonl` is real `attoc --index`
+    // output (from atto-index's own acceptance fixtures).
+    let report = atto_studio::tools::index_functions_report(
+        &index,
+        &fixture("actors.jsonl"),
+        &db,
+        &out,
+        60_000,
+    )
+    .unwrap();
+    assert_eq!(report.schema_version, 1);
+    assert_eq!(report.symbols.len(), 3, "{report:?}");
+    let by_id = |id: &str| {
+        report
+            .symbols
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap_or_else(|| panic!("missing {id} in {report:?}"))
+    };
+    assert_eq!(by_id("src/actors.atto::boost/1").kind, "fnc");
+    assert_eq!(by_id("src/actors.atto::boost/1").line, 10);
+    assert_eq!(by_id("src/actors.atto::boost/1").path, "src/actors.atto");
+    assert_eq!(by_id("src/actors.atto::main/0").line, 14);
+    assert_eq!(by_id("src/actors.atto::Counter.receive/1").kind, "actor");
+    assert_eq!(by_id("src/actors.atto::Counter.receive/1").line, 3);
+}
+
+#[test]
 fn real_atto_debugger_help() {
     if skip("ATTO_DEBUGGER") {
         return;
