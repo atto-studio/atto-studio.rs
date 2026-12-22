@@ -275,6 +275,79 @@ pub fn index_functions_report_resolved(
     index_functions_report(&tool.path, facts, db, out, timeout_ms)
 }
 
+/// Export the `functions` table from an existing `atto-index`
+/// database and adapt it into an [`IndexReport`].
+fn export_functions_report(
+    index: &Path,
+    db: &Path,
+    out: &Path,
+    timeout_ms: u64,
+) -> Result<IndexReport, RunnerError> {
+    let export = runner::run_command(
+        index,
+        &[
+            "columnar",
+            "export",
+            "functions",
+            &out.to_string_lossy(),
+            "--db",
+            &db.to_string_lossy(),
+        ],
+        timeout_ms,
+    )?;
+    if !export.succeeded() {
+        return Err(RunnerError::SpawnFailed);
+    }
+    let table = acol::parse_acol_file(out).map_err(|_| RunnerError::Io)?;
+    acol::functions_to_index_report(&table).map_err(|_| RunnerError::Io)
+}
+
+/// Index a source tree with a real `atto-index` binary and adapt its
+/// `functions` columnar export into an [`IndexReport`]. Runs
+/// `update <root> --db <db> --attoc <attoc>` (which requires an
+/// `attoc` with `--index` support) then `columnar export functions`,
+/// then parses the ACOL file. Fails closed: any non-zero exit or
+/// unparsable export is an error.
+pub fn index_update_functions_report(
+    index: &Path,
+    attoc: &Path,
+    root: &Path,
+    db: &Path,
+    out: &Path,
+    timeout_ms: u64,
+) -> Result<IndexReport, RunnerError> {
+    let update = runner::run_command(
+        index,
+        &[
+            "update",
+            &root.to_string_lossy(),
+            "--db",
+            &db.to_string_lossy(),
+            "--attoc",
+            &attoc.to_string_lossy(),
+        ],
+        timeout_ms,
+    )?;
+    if !update.succeeded() {
+        return Err(RunnerError::SpawnFailed);
+    }
+    export_functions_report(index, db, out, timeout_ms)
+}
+
+/// [`index_update_functions_report`] with the resolved `atto-index`
+/// and `attoc` binaries. Fails closed with
+/// [`RunnerError::SpawnFailed`] when either does not resolve.
+pub fn index_update_functions_report_resolved(
+    root: &Path,
+    db: &Path,
+    out: &Path,
+    timeout_ms: u64,
+) -> Result<IndexReport, RunnerError> {
+    let index = resolve_tool(ToolKind::AttoIndex).ok_or(RunnerError::SpawnFailed)?;
+    let attoc = resolve_attoc().ok_or(RunnerError::SpawnFailed)?;
+    index_update_functions_report(&index.path, &attoc.path, root, db, out, timeout_ms)
+}
+
 /// Summarize one `atto-debug-event-v1` capture with a real
 /// `atto-debugger` binary: feed the capture on stdin to
 /// `summarize-v1` and parse its `key=value` summary line. Fails

@@ -114,13 +114,15 @@ fn real_atto_index_help_and_update() {
     assert_eq!(help.exit_code, Some(0), "stderr: {}", help.stderr);
     assert!(help.stdout.contains("atto-index"), "{}", help.stdout);
     let dir = std::env::temp_dir().join(format!("atto-studio-real-index-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::copy(fixture("simple.atto"), src.join("simple.atto")).unwrap();
     let db = dir.join("index.db");
     let outcome = run_command(
         &index,
         &[
             "update",
-            &fixture("simple.atto").parent().unwrap().to_string_lossy(),
+            &dir.to_string_lossy(),
             "--db",
             &db.to_string_lossy(),
             "--attoc",
@@ -129,9 +131,9 @@ fn real_atto_index_help_and_update() {
         120_000,
     )
     .unwrap();
-    // This attoc build has no `--index` mode, so `update` exits 1
-    // after creating the DB; accept either a clean run or that
-    // documented capability gap, but never a silent success.
+    // An attoc without `--index` makes `update` exit 1 after
+    // creating the DB; a `--index`-capable attoc exits 0. Accept
+    // either, but never an unexplained failure.
     if outcome.exit_code != Some(0) {
         assert!(
             outcome.stderr.contains("--index"),
@@ -180,6 +182,36 @@ fn real_atto_index_ingest_export_parses_functions() {
     assert_eq!(by_id("src/actors.atto::main/0").line, 14);
     assert_eq!(by_id("src/actors.atto::Counter.receive/1").kind, "actor");
     assert_eq!(by_id("src/actors.atto::Counter.receive/1").line, 3);
+}
+
+#[test]
+fn real_atto_index_update_parses_functions() {
+    if skip("ATTO_INDEX") || skip("ATTOC") {
+        return;
+    }
+    let index = env_path("ATTO_INDEX").unwrap();
+    let attoc = env_path("ATTOC").unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "atto-studio-real-index-update-{}",
+        std::process::id()
+    ));
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::copy(fixture("simple.atto"), src.join("simple.atto")).unwrap();
+    let db = dir.join("index.db");
+    let out = dir.join("functions.acol");
+    // Requires an `attoc` with `--index` support (e.g. built from
+    // origin/repair/restore-main-20261218); older attocs make
+    // `update` exit 1 after creating an empty database.
+    let report =
+        atto_studio::tools::index_update_functions_report(&index, &attoc, &dir, &db, &out, 60_000)
+            .unwrap();
+    assert_eq!(report.schema_version, 1);
+    assert_eq!(report.symbols.len(), 1, "{report:?}");
+    assert_eq!(report.symbols[0].id, "src/simple.atto::main/0");
+    assert_eq!(report.symbols[0].kind, "fnc");
+    assert_eq!(report.symbols[0].path, "src/simple.atto");
+    assert_eq!(report.symbols[0].line, 1);
 }
 
 #[test]
