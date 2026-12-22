@@ -2,7 +2,7 @@
 
 Native Rust desktop IDE and integrated agent harness for [Atto Studio](https://github.com/atto-studio).
 
-> Status: headless desktop IDE core with embedded Atto formatting, an `attoc` runner, upstream-tool integrations and a headless CLI. The native renderer/window is not implemented; GUI rendering is NOT_EXECUTED. Nothing is published; Linux CI passed on GitHub Actions for the previous revision; Windows and other non-host platforms are NOT_EXECUTED.
+> Status: desktop IDE core with embedded Atto formatting, an `attoc` runner, upstream-tool integrations, a headless CLI and a window shell with a text-frame renderer (`src/gui.rs`). Native windowing (AppKit/Win32/X11) is not implemented; the shell is the testable model a native front end would drive. Nothing is published; Linux CI passed on GitHub Actions for the previous revision; Windows and other non-host platforms are NOT_EXECUTED.
 
 ## Implementation status
 
@@ -15,7 +15,8 @@ Native Rust desktop IDE and integrated agent harness for [Atto Studio](https://g
 - **Obvious compile issues (`src/diagnostics.rs`)**: unbalanced delimiters, unterminated strings/comments, missing return types and tab indentation. This is a pre-check only; `attoc` remains authoritative when available.
 - **Easy Atto execution (`src/runner.rs`)**: argv-only `attoc --check` / `--emit=js` plus `node` execution, bounded output (256 KiB), timeout, and exit 0/1/2 verdict mapping (0 accepted, 1 recognized rejection, anything else no verdict). A non-accepted check never reaches execution.
 - **Upstream integrations (`src/integrations.rs`)**: versioned, fail-closed JSON contracts (schema v1, size/entry bounds, duplicate-id and identifier validation) for `atto-index.rs`, `atto-debugger.rs`, `atto-coverage.rs` and `atto-profiler.rs`. These are studio adapter contracts exercised with fixtures; they do not claim the upstream tools emit these exact shapes today.
-- **Headless CLI (`src/main.rs`)**: `check`, `fmt [--check]`, `highlight` and `run` (the latter requires `ATTOC` and `NODE` environment paths). Headless e2e tests (`tests/e2e.rs`) drive the `Workspace` core through open/edit/format-on-save/diagnostics/terminal/agent/snapshot-restore; GUI rendering remains NOT_EXECUTED.
+- **Headless CLI (`src/main.rs`)**: `check`, `fmt [--check]`, `highlight`, `run` (the latter requires `ATTOC` and `NODE` environment paths) and `gui` (renders one frame of the window shell for a file). Headless e2e tests (`tests/e2e.rs`) drive the `Workspace` core through open/edit/format-on-save/diagnostics/terminal/agent/snapshot-restore.
+- **Window shell (`src/gui.rs`)**: a `Gui` owns a `Workspace`, accepts `GuiEvent`s (open/activate/insert/format/check/save/close/resize/quit) and renders a bounded `Frame` (title bar, tab bar, editor with line numbers and diagnostic gutter, status bar) plus syntax-highlight spans. `run_script` is the desktop e2e harness; `tests/gui.rs` drives it through open/render/highlight, edit/check/format-on-save, dirty-close refusal, tab activation, resize and quit. No GUI crate is added, so `unsafe_code = "forbid"` and the dependency baseline hold; native windowing is NOT_EXECUTED.
 
 ## Build and test
 
@@ -46,19 +47,20 @@ The real `attoc` + `node` end-to-end test is environment-gated: it runs only whe
 | Formatting: `cargo fmt --all -- --check` | VERIFIED (pass) |
 | Lints: `cargo clippy --all-targets --all-features -- -D warnings` | VERIFIED (pass) |
 | Lints: `cargo clippy --all-targets --no-default-features -- -D warnings` | VERIFIED (pass) |
-| Tests: `cargo test --all-targets --all-features` | VERIFIED (57 passed, 0 failed) |
-| Tests: `cargo test --all-targets --no-default-features` | VERIFIED (57 passed, 0 failed) |
+| Tests: `cargo test --all-targets --all-features` | VERIFIED (64 passed, 0 failed, incl. 7 `tests/gui.rs` desktop e2e) |
+| Tests: `cargo test --all-targets --no-default-features` | VERIFIED (64 passed, 0 failed) |
+| Window shell: `cargo run -- gui fixtures/atto-demo/simple.atto` | VERIFIED (rendered 80x24 frame with tab bar, line numbers and status bar) |
 | Real `attoc` + `node` e2e (`ATTOC`/`NODE` set, `fixtures/atto-demo/simple.atto`) | VERIFIED (passed; `attoc --check` accepted, `--emit=js` + `node` succeeded) |
 | `attoc --check fixtures/atto-demo/main.atto` (local attoc from `atto-source.rs`) | VERIFIED (passed) |
 | `attoc --emit=js fixtures/atto-demo/main.atto` | FAILED (expected, documented): browser backend rejects namespace-scoped imports (`E_UNSUPPORTED`); `simple.atto` is the runnable fixture |
 | `attoc --check` on module-only `.atto` files (`bonus`, `discount`, `fee`, `math`, `tax`) | NOT_EXECUTED standalone: attoc requires a zero-argument `main()` entrypoint for executable sources |
 | GitHub Actions CI on `ubuntu-latest` | VERIFIED (run 50930159087 passed for implementation revision `4392d8d32a68ada8125beeae499e1961ce6567bf`; run 50931965925 passed for the preceding documentation commit) |
 | Windows builds/tests | NOT_EXECUTED (no Windows runner configured) |
-| Native GUI renderer/window | NOT_EXECUTED (headless core and CLI only) |
+| Native GUI renderer/window | NOT_EXECUTED (window shell + text-frame renderer implemented and e2e-tested; no native windowing toolkit) |
 
 ## Known limitations and non-claims
 
-- Native GUI renderer and window shell are not implemented; there are no screenshots or desktop UI claims. E2E coverage is headless only.
+- The window shell renders text frames only; there is no native window, no screenshots and no pixel-level UI claims. Desktop e2e coverage is through the scripted `Gui` harness, not a real windowing system.
 - No live model provider or real terminal UI is included; terminal/agent lifecycle is modeled in-process.
 - `attoc` and `node` are external tools, not vendored; `run` and the authoritative `check` path require them via environment paths. The diagnostics pre-check is not a type checker.
 - Integration parsers define studio-side adapter contracts; upstream tools have not been observed emitting these exact JSON shapes.
