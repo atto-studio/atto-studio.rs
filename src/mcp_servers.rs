@@ -101,8 +101,15 @@ pub enum McpServerError {
 impl fmt::Display for McpServerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TooFewArgs { id, minimum, supplied } => {
-                write!(f, "{id} requires at least {minimum} extra argument(s), got {supplied}")
+            Self::TooFewArgs {
+                id,
+                minimum,
+                supplied,
+            } => {
+                write!(
+                    f,
+                    "{id} requires at least {minimum} extra argument(s), got {supplied}"
+                )
             }
             Self::TooManyArgs { id, maximum } => {
                 write!(f, "{id} accepts at most {maximum} extra arguments")
@@ -229,10 +236,17 @@ mod tests {
 
     #[test]
     fn build_args_validates_counts_and_content() {
-        assert_eq!(build_args(&spec("atto.profiler"), &[]).unwrap(), vec!["mcp"]);
+        assert_eq!(
+            build_args(&spec("atto.profiler"), &[]).unwrap(),
+            vec!["mcp"]
+        );
         assert!(matches!(
             build_args(&spec("atto.coverage"), &[]),
-            Err(McpServerError::TooFewArgs { minimum: 1, supplied: 0, .. })
+            Err(McpServerError::TooFewArgs {
+                minimum: 1,
+                supplied: 0,
+                ..
+            })
         ));
         assert_eq!(
             build_args(&spec("atto.coverage"), &["/tmp/cov.sqlite"]).unwrap(),
@@ -259,7 +273,8 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"atto-profiler","version":"0.1.0"}}}"#,
             r#"{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"analyze_trace","description":"Analyze a trace","inputSchema":{"type":"object","properties":{}}},{"name":"studio_descriptor","description":"Descriptor","inputSchema":{"type":"object","properties":{}}}]}}"#,
         ];
-        let (client, tools) = connect_with_transport(MockTransport::new(lines), ClientConfig::default()).unwrap();
+        let (client, tools) =
+            connect_with_transport(MockTransport::new(lines), ClientConfig::default()).unwrap();
         let names: Vec<&str> = tools.iter().map(ToolDef::name).collect();
         assert_eq!(names, ["analyze_trace", "studio_descriptor"]);
         assert_eq!(client.tools().len(), 2);
@@ -270,6 +285,8 @@ mod tests {
         let lines = [
             r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"1999-01-01","capabilities":{},"serverInfo":{"name":"x","version":"0"}}}"#,
         ];
-        assert!(connect_with_transport(MockTransport::new(lines), ClientConfig::default()).is_err());
+        assert!(
+            connect_with_transport(MockTransport::new(lines), ClientConfig::default()).is_err()
+        );
     }
 }
