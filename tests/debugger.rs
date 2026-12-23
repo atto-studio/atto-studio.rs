@@ -41,7 +41,9 @@ fn rejects_non_increasing_sequence_within_stream() {
 
 #[test]
 fn rejects_bad_kind_digest_and_field_count() {
-    let mut text = capture_text();
+    // Windows checkouts may convert the fixture to CRLF; normalize so the
+    // line-ending-sensitive mutations below apply on every platform.
+    let mut text = capture_text().replace("\r\n", "\n");
     text = text.replace("spawn", "explode");
     assert_eq!(parse_capture(&text), Err(IntegrationError::Malformed));
 
