@@ -35,7 +35,10 @@ fn find_on_path_scans_in_order() {
     let first = temp_dir("path-first");
     let second = temp_dir("path-second");
     std::fs::write(second.join("oresfmt"), "#!/bin/sh\n").unwrap();
-    let path_var = format!("{}:{}", first.display(), second.display());
+    let path_var = std::env::join_paths([&first, &second])
+        .expect("join paths")
+        .into_string()
+        .expect("path string");
     assert_eq!(
         find_on_path("oresfmt", &path_var),
         Some(second.join("oresfmt"))
