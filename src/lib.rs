@@ -16,6 +16,7 @@ pub mod acol;
 pub mod atto_tools;
 pub mod coverage;
 pub mod debugger;
+pub mod debugger_semantic_v1;
 pub mod diagnostics;
 pub mod format;
 pub mod gui;
