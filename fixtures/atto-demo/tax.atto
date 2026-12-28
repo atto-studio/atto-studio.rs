@@ -1,0 +1,5 @@
+use namespace tax;
+
+pub fnc amount(): int {
+  return 1;
+}

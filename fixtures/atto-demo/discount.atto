@@ -1,0 +1,5 @@
+use namespace discount;
+
+pub fnc amount(): int {
+  return 2;
+}
