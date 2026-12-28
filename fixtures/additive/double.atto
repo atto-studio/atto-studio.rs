@@ -1,0 +1,5 @@
+use namespace additive;
+
+pub fnc double(int x): int {
+  return x + x;
+}

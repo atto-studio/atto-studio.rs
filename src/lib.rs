@@ -3,17 +3,31 @@
 //! This crate implements the editor/agent/terminal model without a GUI toolkit:
 //! versioned buffers, equal tab types, split panes, PTY lifecycle, agent session
 //! detaching, versioned adapters for atto-lang tooling and restart restoration.
-//! The renderer and native window are a later milestone and are **not** claimed
-//! here. No Electron or mandatory webview is involved.
+//! The window shell and text-frame renderer live in [`gui`]; the
+//! native window front end lives in [`native`] behind the `native`
+//! feature (minifb's safe window API over Cocoa/Win32/X11, no
+//! `unsafe` in this crate). No Electron or mandatory webview is
+//! involved.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod acol;
 pub mod atto_tools;
+pub mod coverage;
+pub mod debugger;
 pub mod diagnostics;
 pub mod format;
+pub mod gui;
 pub mod integrations;
+pub mod mcp_servers;
+#[cfg(feature = "native")]
+pub mod native;
+pub mod profiler;
 pub mod runner;
+pub mod tools;
+#[cfg(feature = "tui")]
+pub mod tui;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -853,6 +867,27 @@ impl Workspace {
     #[must_use]
     pub fn active_pane(&self) -> &PaneId {
         &self.active_pane
+    }
+
+    /// The active tab of the active pane, if any.
+    #[must_use]
+    pub fn active_tab(&self) -> Option<TabId> {
+        self.panes
+            .get(&self.active_pane)
+            .and_then(|pane| pane.active.clone())
+    }
+
+    /// Make `tab` the active tab of the active pane.
+    pub fn activate_tab(&mut self, tab: &TabId) -> Result<(), StudioError> {
+        if !self.tabs.contains_key(tab) {
+            return Err(StudioError::NotFound);
+        }
+        let pane = self
+            .panes
+            .get_mut(&self.active_pane)
+            .ok_or(StudioError::NotFound)?;
+        pane.active = Some(tab.clone());
+        Ok(())
     }
 
     /// Panes.
