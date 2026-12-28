@@ -146,7 +146,9 @@ impl fmt::Display for SemanticClientError {
             Self::UnsupportedCapability { capability } => {
                 write!(f, "unsupported capability: {capability}")
             }
-            Self::ProtocolError { code, message } => write!(f, "protocol error ({code}): {message}"),
+            Self::ProtocolError { code, message } => {
+                write!(f, "protocol error ({code}): {message}")
+            }
         }
     }
 }
